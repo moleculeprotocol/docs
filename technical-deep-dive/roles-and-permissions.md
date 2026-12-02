@@ -59,23 +59,25 @@ struct RoleGrant {
 * **Expiry** — A non-zero `expiry` makes the grant auto-expire. Expired grants still exist in storage (so `getRole` returns them for UI purposes) but are inactive: `hasRole` returns `false` once `block.timestamp >= expiry`. Expired grantees must be re-granted to regain access.
 * **`isAgent`** — Purely informational metadata. It does **not** change onchain authorization, but downstream systems (the members list, the data-room UI, the agent-auth flow) surface it to clearly distinguish AI-agent session keys from human team members.
 
-A Lab owner granting access to an agent that runs with its own wallet should set `isAgent = true` and a short `expiry` — typically the agent's session-key lifetime. When the session expires, the agent must request a new grant before it can continue to decrypt files or write to the data room. An agent connected through [Agent Connect](../ai-tooling/agent-connect.md) is granted differently: see [Grants Made by Agent Connect](#grants-made-by-agent-connect).
+A Lab owner granting access to an agent that holds its own wallet key, such as an agent you run yourself, should set `isAgent = true` and a short `expiry` — typically the agent's session-key lifetime. When the session expires, the agent must request a new grant before it can continue to decrypt files or write to the data room. An agent connected through [Agent Connect](../ai-tooling/agent-connect.md) holds no wallet key and is granted differently: see [Grants Made by Agent Connect](#grants-made-by-agent-connect).
 
 ### Grants Made by Agent Connect
 
 When you approve an [Agent Connect](../ai-tooling/agent-connect.md) connection, your own wallet sends `grantRole` for the agent's wallet with:
 
 * `role` — Viewer or Contributor, the role you choose on the approval page.
-* `isAgent = true`. Agent Connect does not accept a grant without it.
+* `isAgent = true` — Agent Connect does not accept a grant without it.
 * `expiry = 0` — the grant is permanent. It stays on the Lab until someone removes the agent in the Lab's Members page.
+
+Connecting the same app to the Lab again while the agent still holds the role you choose, granted by one of your wallets, sends no transaction: Agent Connect uses the grant already on the Lab.
 
 A permanent grant is safe enough here because the agent's role can be used only through Agent Connect:
 
 * **The agent's wallet signs nothing.** The wallet belongs to Molecule, not to the AI app, and it is set to refuse every signature. The app never gets a key to it.
-* **The agent acts only through a live connection.** Every tool call goes through the Agent Connect MCP server. It checks the app's connection on every call, and the agent's current role on the Lab before it reads or writes there. A connection ends after 90 days without use, and after 365 days at most. The role stays on the Lab, but nothing uses it until you approve the same app again in your browser.
-* **Removing the role takes effect at once.** When someone removes the agent in Members, the agent loses the Lab as soon as Molecule records the revoke, and at the latest on its next tool call. The same happens when the person who connected the agent can no longer grant its role, for example after the Lab changed hands.
+* **The agent acts only while the app is connected.** Every tool call goes through the Agent Connect MCP server. On every call, the server checks that your approval of the agent for that Lab still stands, and it checks the agent's current role on the Lab before it reads or writes there. The app's connection ends after 90 days without use, and after 365 days at most. The role stays on the Lab, but nothing uses it until you approve the same app again in your browser.
+* **Removing the role cuts the agent off.** When someone removes the agent in Members, the agent loses the Lab as soon as Molecule records the revoke. The agent also loses the Lab when the person who connected it can no longer grant its role, for example after the Lab changed hands. The check on every tool call catches a loss that comes without a revoke, such as a change to the signers of a Safe that owns the Lab.
 
-To end the agent's access, remove it in the Lab's Members page: see [Disconnecting](../ai-tooling/agent-connect.md#disconnecting). That sends `revokeRole`. Removing the connector in the AI app, or letting the connection end, leaves the role on the Lab.
+To end the agent's access, remove it in the Lab's Members page: see [Disconnecting](../ai-tooling/agent-connect.md#disconnecting). That sends `revokeRole`. Removing the connector in the AI app, letting the connection end, and a new owner taking over the Lab all leave the role on the Lab, even when the agent can no longer use it.
 
 ## How Invites Work in the App
 

@@ -142,7 +142,7 @@ That is what the agent can do through Agent Connect. For everything each role al
 
 To change the role later, remove the agent in Members and connect again with the new role. It comes back as the same agent.
 
-The role has no end date. The agent can use it only through Agent Connect, while your app is connected, and the role stays on the Lab until you remove the agent in Members: see [Disconnecting](#disconnecting). [Grants Made by Agent Connect](../technical-deep-dive/roles-and-permissions.md#grants-made-by-agent-connect) in Roles & Permissions explains what Agent Connect sets on the Lab and why.
+The role has no end date: see [Disconnecting](#disconnecting) to end it, and [Grants Made by Agent Connect](../technical-deep-dive/roles-and-permissions.md#grants-made-by-agent-connect) in Roles & Permissions for why.
 
 A private file keeps only its contents secret. Anyone can see its name, path, description, tags, categories, file type and searchable text, who uploaded it and when, its size and its content hash, and anyone can download the encrypted file. For an agent's upload, "who" includes the agent's wallet, the app's name and the wallet that connected the agent.
 
