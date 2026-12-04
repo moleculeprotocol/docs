@@ -133,6 +133,18 @@ Click **Deny** instead to refuse: the app is told that no access was given. If t
 
 The link your app opens is valid for 15 minutes. After that, start again from your app.
 
+## Add another Lab
+
+One agent can work in several of your Labs. Each Lab needs its own approval, because the agent joins each Lab as a member, the way a person does.
+
+The approval page opens only when your app signs in to Molecule, and an app that is already connected does not sign in again by itself. The Molecule app cannot add a Lab to an agent either. So to add a Lab, make your app sign in again:
+
+* **Claude Code:** run `/mcp`, choose `molecule` and select **Re-authenticate**. From your shell: `claude mcp logout molecule`, then `claude mcp login molecule`.
+* **Codex:** run `codex mcp logout molecule`, then `codex mcp login molecule --scopes labs`.
+* **Any other app:** in the app's connector or MCP settings, disconnect Molecule, then connect it again.
+
+Then choose the new Lab on the approval page, as in [Approve the connection](#approve-the-connection). The new Lab is added to the same agent, and the agent keeps the Labs it already has.
+
 ## What each role can do
 
 * **Viewer** lists and reads the Lab's files, including private files that only members can open.
@@ -185,6 +197,8 @@ Removing the connector in your app does not remove the agent's role on the Lab; 
 ## Troubleshooting
 
 **The app says Molecule needs authentication.** Connect again from the app. In Claude Code, run `/mcp`, choose `molecule` and select **Re-authenticate**.
+
+**The agent says it is not connected to a Lab.** Each Lab needs its own approval. Make your app sign in again and choose that Lab: see [Add another Lab](#add-another-lab).
 
 **More than 15 minutes passed before you approved.** The page says the connection has expired. Start again from your app.
 
