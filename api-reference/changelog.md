@@ -100,6 +100,18 @@ All Molecule APIs (Labs, Tokenization — they share one GraphQL endpoint) now a
 
 ## Labs API
 
+### Create a lab in one call with `mintLab`, with no ETH
+
+**Addition, YYYY-MM-DD.** The new `mintLab` mutation creates a lab in one call: it mints the LabNFT to your wallet with Molecule paying the gas, creates the data room and applies the name and other metadata. Your wallet needs no ETH. It only signs the sign-in message for its service token. The [Getting Started](getting-started/README.md) tutorials now use `mintLab`, and a funded wallet is no longer a prerequisite.
+
+- **Idempotent.** Every call carries an `idempotencyKey` that you choose. Repeating a call with the same key and input never mints a second lab: it picks the request up where it stopped. On `LAB_MINT_PENDING`, a timeout or an unexpected error, call again with the same input, never a new key.
+- **A failure after the mint names its step.** `failedStep` is `DATA_ROOM` or `METADATA`, with `oclId` set: the lab exists, under its default name. Finish `DATA_ROOM` by calling again; finish `METADATA` by calling again or with `updateLabNftMetadata`.
+- **Limited.** Sponsored mints are capped per rolling 24 hours: 10 per person across their personal credentials and session, 100 per partner credential, and 500 for all callers together. Over a cap, the call returns `RATE_LIMITED` with `details.retryAfterSeconds`.
+- **Needs a consumer credential.** With a service token, `Authorization` must carry a `mol_` consumer credential that identifies you; otherwise the call fails with `UNAUTHORIZED`, `details.reason: LAB_MINT_CREDENTIAL_REQUIRED`. `mintLab` is not available through the x402 gateway.
+- New in the schema: `mintLab`, `MintLabInput`, `MintLabResult` and `MintLabStep`. New `details.reason` values: `LAB_MINT_PENDING`, `LAB_MINT_IN_PROGRESS`, `LAB_MINT_RELAYER_UNAVAILABLE`, `LAB_MINT_OWNER_LIMIT`, `LAB_MINT_GLOBAL_LIMIT`, `LAB_MINT_LIMIT_UNAVAILABLE`, `LAB_MINT_FEE_ABOVE_ZERO`, `LAB_MINT_IDEMPOTENCY_KEY_REUSED`, `LAB_MINT_REVERTED`, `LAB_MINT_OUTCOME_UNKNOWN` and `LAB_MINT_CREDENTIAL_REQUIRED`.
+
+**Migration:** None. Minting from your own wallet with `OnChainLabFactory.mintAndCreateAccount` followed by `createLab` keeps working unchanged, and is still documented as the second path. To drop the ETH and the chain setup from an integration, replace the mint and `createLab` with `mintLab`. See [Mint Lab](labs-api/lab-management.md#mint-lab).
+
 ### Lab members name the AI app behind an agent
 
 **Addition, 2026-10-23.** `LabMember` has a new nullable field, `agent`, of the new type `LabMemberAgent { displayName isVerified connectedBy }`. It is set on an agent member that someone connected to the lab through Molecule, and says which app it is, whether Molecule recognises that app, and who connected it. It is `null` for people and for agent wallets granted a role directly. When `isVerified` is `false`, the app chose its own `displayName`, so don't present that name as confirmed.
