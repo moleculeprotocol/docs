@@ -40,12 +40,12 @@ Credentials are per environment: a sandbox credential doesn't authenticate again
 
 ## Testnet funds
 
-You need funds only for onchain steps, such as minting a LabNFT from code, and for paying through the x402 gateway:
+Creating a lab needs no funds. [`mintLab`](labs-api/lab-management.md#mint-lab) mints it with Molecule paying the gas, up to the [sponsored mint limits](labs-api/lab-management.md#sponsored-mint-limits), and so does the sandbox Labs app. Both work the same way in production.
 
-* **Base Sepolia ETH** for gas, from a [Base Sepolia faucet](https://docs.base.org/base-chain/tools/network-faucets).
+You need testnet funds only in two cases:
+
+* **Base Sepolia ETH**, only if you [mint a LabNFT from your own wallet](labs-api/lab-management.md#mint-the-labnft) or send other transactions yourself, from a [Base Sepolia faucet](https://docs.base.org/base-chain/tools/network-faucets).
 * **Base Sepolia USDC**, only for the x402 gateway, from the [Circle faucet](https://faucet.circle.com/) (select Base Sepolia).
-
-Creating a lab in the sandbox Labs app needs no funds: Molecule covers those transactions, as it does in production.
 
 ***
 
@@ -93,7 +93,7 @@ curl -s -X POST https://sandbox.graphql.api.molecule.xyz/graphql \
 Only these:
 
 * **Chain and contracts.** Base Sepolia and the sandbox contract set, instead of Base and the production set.
-* **Funds.** Testnet ETH and USDC, so nothing costs real money.
+* **Funds.** Testnet ETH and USDC, for the cases that need funds, so nothing costs real money.
 * **Data.** The sandbox has its own labs, files and credentials. Nothing is shared with production in either direction.
 
 The API release, the schema and the limits are the same — introspection is off and query depth is capped at 10 in both. See [Rate & Query Limits](rate-limits.md#sandbox-and-production) and [Getting the schema](getting-started/README.md#getting-the-schema).

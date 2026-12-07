@@ -1,18 +1,18 @@
 ---
 description: >-
-  The default path: self-issue a token, mint a LabNFT, register the lab, upload
-  a public file, and verify it landed.
+  The default path: self-issue a token, create a lab with one mutation, upload
+  a public file, and verify it landed. No ETH needed.
 icon: file-arrow-up
 ---
 
 # Create a lab and upload a public file
 
-The default path, and the one to run first. Five steps: get a token, mint the LabNFT, register the lab, upload the file, verify. A public file is stored as-is — no key management, no access conditions.
+The default path, and the one to run first. Five steps: get a token, create the lab, finish it if it is still pending, upload the file, verify. Molecule pays the gas for the lab's mint, so your wallet needs no ETH. A public file is stored as-is — no key management, no access conditions.
 
 > **Want the file to be confidential instead?** Steps 1–3 are identical; branch at Step 4 into [Upload an encrypted file](upload-encrypted-file.md).
 
 {% hint style="info" %}
-**Before you start:** you need the [two prerequisites](README.md#prerequisites) — a `mol_` consumer credential and a funded Base Sepolia wallet — plus the [shared setup block](shared-setup.md), which defines the config constants and the `graphql()` / `assertOk()` helpers every snippet below uses. The [complete script](#complete-script) at the end of this page carries all of it inline and runs standalone. Unfamiliar with a term used here? See the [Glossary](../../references/glossary.md).
+**Before you start:** you need the [two prerequisites](README.md#prerequisites) — a `mol_` consumer credential and a keypair — plus the [shared setup block](shared-setup.md), which defines the config constants and the `graphql()` / `assertOk()` helpers every snippet below uses. The [complete script](#complete-script) at the end of this page carries all of it inline and runs standalone. Unfamiliar with a term used here? See the [Glossary](../../references/glossary.md).
 {% endhint %}
 
 ## Step 1: Get a service token
@@ -22,16 +22,13 @@ Prove control of the wallet instead of waiting on a manually issued token — th
 The message carries a server-issued single-use nonce and is valid for **10 minutes**, so these two calls belong together: fetch, sign, redeem. Neither the message nor the signature can be cached or reused.
 
 ```javascript
-import { createPublicClient, createWalletClient, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 const SERVICE_NAME = "tutorial-agent";
 
+// The keypair only signs messages offline. It never sends a transaction, so it
+// needs no ETH and no RPC connection.
 const account = privateKeyToAccount(WALLET_PRIVATE_KEY);
-// publicClient: read-only RPC calls (readContract, waitForTransactionReceipt).
-const publicClient = createPublicClient({ chain: CHAIN, transport: http() });
-// walletClient: everything that needs the private key — signing and sending.
-const walletClient = createWalletClient({ account, chain: CHAIN, transport: http() });
 
 // Fetch this immediately before signing: the message embeds a single-use
 // nonce that expires 10 minutes after issuance, and requesting a new one
@@ -49,7 +46,7 @@ const signInMessage = await graphql(
 // Sign the message VERBATIM — the backend recomposes the same string from the
 // stored nonce and verifies it, so re-wording, re-formatting or rebuilding it
 // client-side breaks verification.
-const messageSignature = await walletClient.signMessage({
+const messageSignature = await account.signMessage({
   message: signInMessage.getServiceSignInMessage.message,
 });
 
@@ -106,108 +103,173 @@ serviceToken = tokenResult.generateServiceToken.token;
 
 `expiresIn` defaults to **`180d`** when omitted. The returned token is **wallet-bound, not lab-bound**: it carries this wallet's identity, and authorisation is resolved per request from that wallet's onchain role on whichever lab you name.
 
-## Step 2: Mint the LabNFT
+## Step 2: Create the lab
 
-Mint onchain via `OnChainLabFactory.mintAndCreateAccount` and read `oclId` off the `OclIdentityCreated` event. Reuses `account` / `publicClient` / `walletClient` from Step 1 and `FACTORY_ADDRESS` / `LABNFT_ADDRESS` from the config block. Full detail — the fee call and how `oclId` is derived — is on [Lab Management](../labs-api/lab-management.md#mint-the-labnft).
+One mutation creates the whole lab: `mintLab` mints the LabNFT to the wallet behind your service token, with Molecule paying the gas, creates the lab's data room and applies its name. Full reference: [Mint Lab](../labs-api/lab-management.md#mint-lab).
 
-```javascript
-import { parseAbi, parseEventLogs } from "viem";
-
-const factoryAbi = parseAbi([
-  "function mintAndCreateAccount(address to) external payable returns (address account, uint256 tokenId)",
-]);
-const labNftAbi = parseAbi([
-  "function mintFeeWei() external view returns (uint256)",
-  "event OclIdentityCreated(address indexed account, bytes32 indexed oclId, uint256 indexed tokenId, bytes32 salt, uint256 canonicalChainId)",
-]);
-
-// Read the fee live — it is 0 on both chains today, but never hardcode it.
-const mintFeeWei = await publicClient.readContract({
-  address: LABNFT_ADDRESS,
-  abi: labNftAbi,
-  functionName: "mintFeeWei",
-});
-
-const mintTxHash = await walletClient.writeContract({
-  address: FACTORY_ADDRESS,
-  abi: factoryAbi,
-  functionName: "mintAndCreateAccount",
-  args: [account.address],
-  value: mintFeeWei,
-});
-const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: mintTxHash });
-
-const [identity] = parseEventLogs({
-  abi: labNftAbi,
-  eventName: "OclIdentityCreated",
-  logs: mintReceipt.logs.filter((l) => l.address.toLowerCase() === LABNFT_ADDRESS.toLowerCase()),
-});
-const oclId = identity.args.oclId;
-const labAccountAddress = identity.args.account;
-```
-
-**Expected result:** `mintReceipt.status === "success"`, and
-
-```
-oclId:              0x0101000000000000000000000000abc…  (32-byte hex)
-tokenId:            7
-labAccountAddress:  0x… (the ERC-6551 Token Bound Account)
-```
-
-**If it fails:**
-
-* **Transaction reverts** — the wallet is unfunded, or `value` didn't match `mintFeeWei()`. Read the fee live and forward it; don't hardcode `0`.
-* **`parseEventLogs` returns `[]`** — the logs weren't filtered to the LabNFT. `OclIdentityCreated` fires on the **LabNFT contract**, not the factory; the factory's own `AccountProvisioned` event does not carry `oclId` as a topic.
-
-## Step 3: Register the lab
-
-Register the Kamu-backed data room for the freshly-minted `oclId`. Full reference: [Create Lab](../labs-api/lab-management.md#create-lab).
+Every call carries an `idempotencyKey` that you choose. It names the one lab you mean to create: repeating a call with the same key and the same input never mints a second lab, it picks up the first one where it stopped. Generate the key once and store it before the first call, so that a script that dies half-way can finish the same lab rather than start a new one.
 
 ```javascript
-const createLabResult = await graphql(
-  `mutation CreateLab($oclId: String!) {
-    createLab(input: { oclId: $oclId }) {
-      message
-      error { code message requestId retryable details }
-      lab { oclId shortname labAccountAddress labNftTokenId }
+import { randomUUID } from "node:crypto";
+
+// One key per lab you mean to create. Keep it until the lab is finished.
+const idempotencyKey = randomUUID();
+const labInput = {
+  idempotencyKey,
+  name: `Tutorial lab ${idempotencyKey.slice(0, 8)}`, // 2-100 characters; the page slug is derived from it
+};
+
+const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
+  mintLab(input: $input) {
+    oclId
+    shortname
+    accountAddress
+    failedStep
+    error { code message requestId retryable details }
+  }
+}`;
+
+// Reasons that mean "the same call, repeated, can still finish the lab".
+const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Calls mintLab with the same input until the lab is finished or the answer
+// is one that repeating cannot change. Never changes the key.
+async function mintLabUntilDone(input, { attempts = 20 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let result;
+    try {
+      result = (await graphql(MINT_LAB, { input })).mintLab;
+    } catch (err) {
+      // A timeout or a dropped connection: the call may still be running on
+      // the server. Repeat it with the same input; the repeat waits for it.
+      if (attempt >= attempts) throw err;
+      await sleep(5000);
+      continue;
     }
-  }`,
-  { oclId },
-);
-assertOk(createLabResult.createLab, "createLab");
+    if (!result.error) return result;
+    const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
+    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
+    if (!retry || attempt >= attempts) return result;
+    console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
+    await sleep(retryAfterSeconds * 1000);
+  }
+}
+
+const lab = await mintLabUntilDone(labInput);
+// A failed METADATA step still leaves a usable lab, under its default name:
+// see Step 3. Anything else that is not a success stops here.
+if (lab.failedStep !== "METADATA") assertOk(lab, "mintLab");
+const { oclId, accountAddress } = lab;
 ```
 
-**Expected response:**
+**Expected response** (the last call):
 
 ```json
 {
   "data": {
-    "createLab": {
-      "message": "Lab created successfully",
-      "error": null,
-      "lab": {
-        "oclId": "0x0101000000000000000000000000abc…",
-        "shortname": "lab-7",
-        "labAccountAddress": "0x…",
-        "labNftTokenId": "7"
+    "mintLab": {
+      "oclId": "0x01010000000000000000002a1234567890123456789012345678901234567890",
+      "shortname": "tutorial-lab-8b0f9a52",
+      "accountAddress": "0x1234567890123456789012345678901234567890",
+      "failedStep": null,
+      "error": null
+    }
+  }
+}
+```
+
+`oclId` identifies the lab in every later call. `shortname` is its page slug, and `accountAddress` is the lab's ERC-6551 account (Token Bound Account). The first call often comes back pending while the mint confirms; `mintLabUntilDone` repeats it, and [Step 3](#step-3-finish-a-pending-or-unfinished-lab) shows what those answers look like.
+
+**If it fails:**
+
+| `error.code` | What happened | Fix |
+| ------------ | ------------- | --- |
+| `CONFLICT`, `reason: SHORTNAME_TAKEN`, no `failedStep` | Another lab already has the slug derived from `name`. Nothing was minted | Choose another `name`. The key was not used up |
+| `CONFLICT`, `reason: LAB_MINT_IDEMPOTENCY_KEY_REUSED` | The key was used before with different input | Send the original input, or use a new key for a new lab |
+| `RATE_LIMITED`, `reason: LAB_MINT_OWNER_LIMIT` | You have created 10 sponsored labs in the last 24 hours | Wait `details.retryAfterSeconds`, or [mint from your own wallet](../labs-api/lab-management.md#mint-the-labnft). See [Sponsored mint limits](../labs-api/lab-management.md#sponsored-mint-limits) |
+| `RATE_LIMITED`, `reason: LAB_MINT_GLOBAL_LIMIT` | All callers together reached the cap of sponsored mints | Wait `details.retryAfterSeconds` |
+| `FAILED_PRECONDITION`, `reason: LAB_MINT_FEE_ABOVE_ZERO` | Sponsored mints are paused. Nothing was minted | Try again later, or mint from your own wallet |
+| `UNAUTHORIZED`, `reason: LAB_MINT_CREDENTIAL_REQUIRED` | The request has a service token but no consumer credential that identifies you | Send your `mol_` credential in `Authorization` as well |
+| `UNAUTHENTICATED`, `reason: NO_AUTH` | No `X-Service-Token` and no Privy session | Step 1 didn't set `serviceToken` |
+| `VALIDATION_FAILED` | A field is not valid, for example a name shorter than 2 characters, or a key with spaces | Fix the field named in `details.field`. Nothing was minted |
+
+Every reason, with what to do about it: [Error reasons](../labs-api/lab-management.md#error-reasons).
+
+## Step 3: Finish a pending or unfinished lab
+
+`mintLabUntilDone` above already does this. This step shows the answers it handles, so you know what you are looking at in a log.
+
+### The lab is still being created
+
+A mint takes some seconds to confirm onchain, and a call stops waiting before the API would time out. Until the lab is finished, the call returns `LAB_MINT_PENDING`:
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": null,
+      "shortname": null,
+      "accountAddress": null,
+      "failedStep": null,
+      "error": {
+        "code": "UPSTREAM_UNAVAILABLE",
+        "message": "The lab is still being created. Call again with the same input to pick it up.",
+        "requestId": "3d9a7c10-5e2b-4f8a-a1c6-7b0e9d2f4c81",
+        "retryable": true,
+        "details": "{\"reason\":\"LAB_MINT_PENDING\",\"retryAfterSeconds\":5}"
       }
     }
   }
 }
 ```
 
-When a lab is minted `shortname` is `lab-<token-id>` by default. Once the owner renames the lab, the slug becomes the `shortname` derived from the new name and the `lab-<tokenId>` form stops resolving (see [Step 5](#step-5-verify-it-worked)).
+**Call again with the same key and the same input** after `details.retryAfterSeconds`, until `error` is `null`. Do the same after a timeout or a dropped connection, when you don't know whether the call arrived. A repeat never mints a second lab: it returns the state of the first one, and finishes it where it stopped. `oclId` and `accountAddress` are set on every answer once the mint is confirmed, a pending one included.
 
-**If it fails:**
+Never switch to a new key while a lab is unfinished. A new key starts a new lab, and a lab cannot be deleted.
 
-| `error.code` | What happened | Fix |
-| ------------ | ------------- | --- |
-| `CONFLICT`, `reason: PROJECT_CONFLICT` | The lab is already registered | Treat as success and continue — this is what a re-run looks like |
-| `NOT_FOUND` | The `oclId` isn't indexed yet | The indexer trails the mint by a few seconds. Retry with backoff |
-| `UNAUTHENTICATED`, `reason: NO_AUTH` | No `X-Service-Token` and no Privy session | Step 1 didn't set `serviceToken` |
-| `UPSTREAM_UNAVAILABLE` | A dependency is down (`reason: KAMU`) | `retryable: true` — retry with backoff |
+### A step after the mint failed
 
-DID-linking for the new lab starts automatically in the background; [`getDidLinkStatus`](../labs-api/lab-management.md#get-did-link-status) reports its progress. You do not need to wait for it.
+After the mint, `mintLab` creates the data room and then applies the name. If one of those steps fails, the lab already exists. The answer carries its `oclId`, names the step in `failedStep`, and gives the failure in `error`. Until the name is applied, the lab is called `Lab #<tokenId>` and its slug is `lab-<tokenId>`:
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": "0x01010000000000000000002a1234567890123456789012345678901234567890",
+      "shortname": null,
+      "accountAddress": "0x1234567890123456789012345678901234567890",
+      "failedStep": "METADATA",
+      "error": {
+        "code": "CONFLICT",
+        "message": "The shortname derived from this name is already in use",
+        "requestId": "a4f2e9b1-7c3d-4e60-8b15-2d9c0f6a3e77",
+        "retryable": false,
+        "details": "{\"reason\":\"SHORTNAME_TAKEN\",\"field\":\"name\"}"
+      }
+    }
+  }
+}
+```
+
+* **`failedStep: "DATA_ROOM"`**: call `mintLab` again with the same input. That is the only way to finish this step, and `mintLabUntilDone` does it while the error is retryable.
+* **`failedStep: "METADATA"`**: call `mintLab` again with the same input, or set the name yourself with `updateLabNftMetadata`. With `reason: SHORTNAME_TAKEN`, as above, another lab took the name after your mint, so only `updateLabNftMetadata` with a different name finishes it:
+
+```javascript
+const renamed = await graphql(
+  `mutation UpdateLabNftMetadata($oclId: String!, $input: UpdateLabNftMetadataInput!) {
+    updateLabNftMetadata(oclId: $oclId, input: $input) {
+      oclId
+      error { code message requestId retryable details }
+      lab { shortname }
+    }
+  }`,
+  { oclId: lab.oclId, input: { name: `Tutorial lab ${idempotencyKey.slice(0, 13)}` } },
+);
+assertOk(renamed.updateLabNftMetadata, "updateLabNftMetadata");
+```
+
+Once you have finished the lab with `updateLabNftMetadata`, don't call `mintLab` again with that key: the repeat would apply the original input again, over your change. Full reference: [When a step after the mint fails](../labs-api/lab-management.md#when-a-step-after-the-mint-fails).
 
 ## Step 4: Upload the file
 
@@ -215,14 +277,8 @@ This section is for uploading public files, if you are interested in uploading a
 
 Three calls: get a presigned URL, `PUT` the bytes, finalise with metadata. Full reference: [Files](../labs-api/files.md).
 
-{% hint style="warning" %}
-**This is the step that most often fails on a lab you have just created.**
-
-Molecule runs onchain and offchain systems side by side, and the offchain side learns about onchain events through an indexer. Keeping the two in step takes a moment, so a call that succeeded does not mean every read has caught up yet.
-
-That is exactly what happens here. `createLab` can succeed before your mint has been indexed, because it falls back to checking ownership onchain. The file mutations have no such fallback — they read the indexed record, and return `NOT_FOUND` until it arrives.
-
-So wrap the first call in [`withIndexerLagRetry`](shared-setup.md) so the helper will retry until the record arrives.
+{% hint style="info" %}
+**Why the first call is wrapped in a retry.** Molecule runs onchain and offchain systems side by side, and the offchain side learns about onchain events through an indexer. `mintLab` returns the lab only once the API has recorded it, so the first upload normally works straight away. The [`withIndexerLagRetry`](shared-setup.md) wrapper is a safety net for labs created another way: on a lab you [minted from your own wallet](../labs-api/lab-management.md#mint-the-labnft), the file mutations can return `NOT_FOUND` for a few seconds until the indexer catches up.
 {% endhint %}
 
 ```javascript
@@ -232,8 +288,8 @@ import { basename } from "node:path";
 const filePath = "./research-data.csv";
 const bytes = readFileSync(filePath);
 
-// 4a. Get a presigned URL. Retried: the mint may not be indexed yet, even
-// though createLab already returned success.
+// 4a. Get a presigned URL. Retried in case the lab is not indexed yet; after
+// mintLab it normally is.
 const initiateResult = await withIndexerLagRetry(async () => {
   const result = await graphql(
     `mutation Initiate($oclId: String!, $contentType: String!, $contentLength: Int!) {
@@ -347,7 +403,7 @@ Keep `datasetId` — it is the file's stable identifier for later reads and upda
 
 | Symptom | Cause | Fix |
 | ------- | ----- | --- |
-| `initiate` → `NOT_FOUND`, "Project 0x… does not exist" | The mint is not indexed yet. `createLab` can succeed before this is true, so a successful Step 3 is no guarantee | Retry with backoff — `withIndexerLagRetry` above. Usually seconds; observed up to ~4 minutes under indexer backlog. Do **not** re-run `createLab`, which returns `CONFLICT` once registered |
+| `initiate` → `NOT_FOUND`, "Project 0x… does not exist" | The lab is not finished, or not indexed yet. After a `mintLab` that returned `error: null` this should not happen; on a lab you minted from your own wallet it can, for a few seconds | Check that Step 2 ended with `error: null`. Otherwise retry with backoff — `withIndexerLagRetry` above. Usually seconds; observed up to ~4 minutes under indexer backlog |
 | `initiate` → `UNAUTHORIZED` | The wallet behind the token has no write role on this lab | You must be Owner or Contributor. See the [Capability Matrix](../../technical-deep-dive/roles-and-permissions.md#capability-matrix) |
 | `PUT` → `403` | URL expired (~15 min), or headers altered | Re-run `initiate`; send the returned `headers` verbatim |
 | `PUT` → `400`/`411` | Body wasn't sent as raw bytes | Send the buffer, not a JSON wrapper. In curl: `--data-binary` |
@@ -385,38 +441,30 @@ console.log("Verified:", file.path, file.accessLevel, "v" + file.version);
 
 Your file is in `dataRoom.files` with `accessLevel: "PUBLIC"` and `version: 1`. Because the file is public, `downloadUrl` is a fetchable presigned URL — `fetch` it and compare the bytes to what you uploaded for an end-to-end check.
 
-If `labWithDataRoomAndFiles` comes back `null`, the lab is not registered: Step 3 didn't complete. This is one of only two nullable queries on the Labs API, so a missing lab nulls the field instead of throwing.
+If `labWithDataRoomAndFiles` comes back `null`, the lab has no data room yet: Step 2 didn't finish. Call `mintLab` again with the same input. This is one of only two nullable queries on the Labs API, so a missing lab nulls the field instead of throwing.
 
-The second check is visual. The lab has a page at `${LAB_APP_URL}/labs/<slug>`. Until the lab is renamed, that slug is `lab-<labNftTokenId>` — the token id `createLab` returned in Step 3 — so a lab you have just created is at `https://sandbox.app.molecule.xyz/labs/lab-7` on the sandbox. Sign in to the sandbox Labs app to open it. Once the owner renames the lab, the slug becomes the `shortname` derived from the new name and the `lab-<tokenId>` form stops resolving. `oclId` does not work here.
+The second check is visual. The lab has a page at `${LAB_APP_URL}/labs/<shortname>`, using the `shortname` from the query above. For the lab in Step 2 that is `https://sandbox.app.molecule.xyz/labs/tutorial-lab-8b0f9a52` on the sandbox. Sign in to the sandbox Labs app to open it. If the name was never applied (a `METADATA` failure in [Step 3](#a-step-after-the-mint-failed)), the slug is still `lab-<tokenId>`. Whenever the owner renames the lab, the slug becomes the `shortname` derived from the new name. `oclId` does not work here.
 
 ## Complete script
 
-All five steps in one file, against the sandbox. No pre-issued service token needed.
+All five steps in one file, against the sandbox. No pre-issued service token and no ETH needed.
 
 ```javascript
 #!/usr/bin/env node
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  parseAbi,
-  parseEventLogs,
-} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains"; // production: `base`
 
-// ---- Sandbox (Base Sepolia) config — see "Running in Production" to swap ----
+// ---- Sandbox config — see "Running in Production" to swap ----
 const GRAPHQL_URL = "https://sandbox.graphql.api.molecule.xyz/graphql";
-const CHAIN = baseSepolia;
-const FACTORY_ADDRESS = "0x66CCDDbe7d5EF968d0EFD8F6f7B2A3Ee527825DB"; // OnChainLabFactory
-const LABNFT_ADDRESS = "0x0FCACD29bE871688EeF853e9fBc6DCEA78343a14"; // LabNFT (proxy)
 const LAB_APP_URL = "https://sandbox.app.molecule.xyz";
 const SERVICE_NAME = "tutorial-agent";
 
 const CONSUMER_CREDENTIAL = process.env.CONSUMER_CREDENTIAL; // mol_<id>_<secret> — no "Bearer" prefix
-const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY;
+const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY; // signs messages only; needs no ETH
+// Set IDEMPOTENCY_KEY to the key a previous run printed to finish that run's lab.
+const IDEMPOTENCY_KEY = process.env.IDEMPOTENCY_KEY ?? randomUUID();
 
 let serviceToken;
 
@@ -458,8 +506,8 @@ function assertOk(result, op) {
   return result;
 }
 
-// The mint reaches the API through an event indexer, so the lab's first write
-// can return NOT_FOUND for a few seconds after createLab already succeeded.
+// A lab's first write can return NOT_FOUND for a few seconds while the indexer
+// catches up. After mintLab it normally doesn't; the retry is a safety net.
 async function withIndexerLagRetry(
   fn,
   { codes = ["NOT_FOUND"], attempts = 12, baseMs = 2000, capMs = 30000 } = {},
@@ -477,13 +525,48 @@ async function withIndexerLagRetry(
   }
 }
 
+const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
+  mintLab(input: $input) {
+    oclId
+    shortname
+    accountAddress
+    failedStep
+    error { code message requestId retryable details }
+  }
+}`;
+
+// Reasons that mean "the same call, repeated, can still finish the lab".
+const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Calls mintLab with the same input until the lab is finished or the answer
+// is one that repeating cannot change. Never changes the key.
+async function mintLabUntilDone(input, { attempts = 20 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let result;
+    try {
+      result = (await graphql(MINT_LAB, { input })).mintLab;
+    } catch (err) {
+      // A timeout or a dropped connection: the call may still be running on
+      // the server. Repeat it with the same input; the repeat waits for it.
+      if (attempt >= attempts) throw err;
+      await sleep(5000);
+      continue;
+    }
+    if (!result.error) return result;
+    const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
+    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
+    if (!retry || attempt >= attempts) return result;
+    console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
+    await sleep(retryAfterSeconds * 1000);
+  }
+}
+
 async function main() {
   const filePath = process.argv[2];
   if (!filePath) throw new Error("Usage: node create-lab-and-upload-file.js <file-to-upload>");
 
   const account = privateKeyToAccount(WALLET_PRIVATE_KEY);
-  const publicClient = createPublicClient({ chain: CHAIN, transport: http() });
-  const walletClient = createWalletClient({ account, chain: CHAIN, transport: http() });
 
   // ---- Step 1: service token ----
   // Fetch → sign → redeem, back to back: the message holds a single-use nonce
@@ -494,7 +577,7 @@ async function main() {
     }`,
     { walletAddress: account.address, serviceName: SERVICE_NAME },
   );
-  const messageSignature = await walletClient.signMessage({
+  const messageSignature = await account.signMessage({
     message: signInMessage.getServiceSignInMessage.message,
   });
   const tokenResult = await graphql(
@@ -510,54 +593,25 @@ async function main() {
   serviceToken = tokenResult.generateServiceToken.token;
   console.log("1/5 Got service token");
 
-  // ---- Step 2: mint the LabNFT ----
-  const factoryAbi = parseAbi([
-    "function mintAndCreateAccount(address to) external payable returns (address account, uint256 tokenId)",
-  ]);
-  const labNftAbi = parseAbi([
-    "function mintFeeWei() external view returns (uint256)",
-    "event OclIdentityCreated(address indexed account, bytes32 indexed oclId, uint256 indexed tokenId, bytes32 salt, uint256 canonicalChainId)",
-  ]);
-
-  const mintFeeWei = await publicClient.readContract({
-    address: LABNFT_ADDRESS,
-    abi: labNftAbi,
-    functionName: "mintFeeWei",
+  // ---- Steps 2 & 3: create the lab, repeating the call until it is finished ----
+  // The name is derived from the key, so a re-run with the same key sends the
+  // same input.
+  console.log("2/5 Creating the lab — idempotency key:", IDEMPOTENCY_KEY);
+  const lab = await mintLabUntilDone({
+    idempotencyKey: IDEMPOTENCY_KEY,
+    name: `Tutorial lab ${IDEMPOTENCY_KEY.slice(0, 8)}`,
   });
-  const mintTxHash = await walletClient.writeContract({
-    address: FACTORY_ADDRESS,
-    abi: factoryAbi,
-    functionName: "mintAndCreateAccount",
-    args: [account.address],
-    value: mintFeeWei,
-  });
-  const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: mintTxHash });
-  const [identity] = parseEventLogs({
-    abi: labNftAbi,
-    eventName: "OclIdentityCreated",
-    logs: mintReceipt.logs.filter((l) => l.address.toLowerCase() === LABNFT_ADDRESS.toLowerCase()),
-  });
-  const oclId = identity.args.oclId;
-  console.log("2/5 Minted LabNFT — tx:", mintTxHash, "oclId:", oclId);
-
-  // ---- Step 3: register the lab ----
-  const createLabResult = await graphql(
-    `mutation CreateLab($oclId: String!) {
-      createLab(input: { oclId: $oclId }) {
-        message
-        error { code message requestId retryable details }
-        lab { shortname labAccountAddress labNftTokenId }
-      }
-    }`,
-    { oclId },
-  );
-  assertOk(createLabResult.createLab, "createLab");
-  const { labNftTokenId } = createLabResult.createLab.lab;
-  console.log("3/5 Lab registered — TBA:", createLabResult.createLab.lab.labAccountAddress);
+  if (lab.failedStep === "METADATA") {
+    // The lab exists under its default name. Name it with updateLabNftMetadata.
+    console.warn(`3/5 Lab ${lab.oclId} exists, but its name was not applied: ${lab.error.code}`);
+  } else {
+    assertOk(lab, "mintLab");
+    console.log("3/5 Lab created — oclId:", lab.oclId, "account:", lab.accountAddress);
+  }
+  const { oclId } = lab;
 
   // ---- Step 4: upload the file ----
   const bytes = readFileSync(filePath);
-  // Retried: createLab returning success does not mean the mint is indexed yet.
   const { uploadToken, uploadUrl, method, headers } = await withIndexerLagRetry(async () => {
     const result = await graphql(
       `mutation Initiate($oclId: String!, $contentType: String!, $contentLength: Int!) {
@@ -608,15 +662,12 @@ async function main() {
     }`,
     { oclId },
   );
-  const lab = verify.labWithDataRoomAndFiles;
-  if (!lab) throw new Error("Lab not found — createLab did not complete");
-  const file = lab.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
+  const found = verify.labWithDataRoomAndFiles;
+  if (!found) throw new Error("Lab not found — mintLab did not finish; run again with the same IDEMPOTENCY_KEY");
+  const file = found.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
   if (!file) throw new Error("File not found in the data room");
   console.log("5/5 Verified:", file.path, file.accessLevel, "v" + file.version);
-  // Until the lab is renamed its page slug is `lab-<tokenId>`; after a rename it is
-  // the derived shortname, and the lab-<tokenId> form stops resolving.
-  const slug = lab.shortname ?? `lab-${labNftTokenId}`;
-  console.log("Lab page:", `${LAB_APP_URL}/labs/${slug}`);
+  console.log("Lab page:", `${LAB_APP_URL}/labs/${found.shortname}`);
 }
 
 main().catch((err) => {
@@ -632,6 +683,8 @@ WALLET_PRIVATE_KEY="0x..." \
 CONSUMER_CREDENTIAL="mol_your-consumer-id_your-secret" \
 node create-lab-and-upload-file.js ./research-data.csv
 ```
+
+If a run stops before the lab is finished, run it again with `IDEMPOTENCY_KEY` set to the key it printed in step 2. It finishes the same lab instead of creating a new one.
 
 ***
 
