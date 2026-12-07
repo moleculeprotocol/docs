@@ -417,29 +417,32 @@ Keep `datasetId` — it is the file's stable identifier for later reads and upda
 Two checks. The first needs nothing but your consumer credential:
 
 ```javascript
-const verify = await graphql(
-  `query Verify($oclId: String!) {
-    labWithDataRoomAndFiles(oclId: $oclId) {
-      oclId
-      shortname
-      name
-      dataRoom {
-        id
-        files { path contentType accessLevel version createdBy downloadUrl }
+// The file list can trail a finished upload by a few seconds, so poll briefly.
+let verifiedLab, file;
+for (let attempt = 1; attempt <= 10 && !file; attempt++) {
+  if (attempt > 1) await new Promise((r) => setTimeout(r, 3000));
+  const verify = await graphql(
+    `query Verify($oclId: String!) {
+      labWithDataRoomAndFiles(oclId: $oclId) {
+        oclId
+        shortname
+        name
+        dataRoom {
+          id
+          files { path contentType accessLevel version createdBy downloadUrl }
+        }
       }
-    }
-  }`,
-  { oclId },
-);
-
-const file = verify.labWithDataRoomAndFiles.dataRoom.files.find(
-  (f) => f.path.endsWith(basename(filePath)),
-);
+    }`,
+    { oclId },
+  );
+  verifiedLab = verify.labWithDataRoomAndFiles;
+  file = verifiedLab?.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
+}
 if (!file) throw new Error("File not found in the data room");
 console.log("Verified:", file.path, file.accessLevel, "v" + file.version);
 ```
 
-Your file is in `dataRoom.files` with `accessLevel: "PUBLIC"` and `version: 1`. Because the file is public, `downloadUrl` is a fetchable presigned URL — `fetch` it and compare the bytes to what you uploaded for an end-to-end check.
+Your file is in `dataRoom.files` with `accessLevel: "PUBLIC"` and `version: 1`, and `path` has a leading `/`, such as `/research-data.csv`. The list can trail a finished upload by a few seconds, which is why the check polls. Because the file is public, `downloadUrl` is a fetchable presigned URL — `fetch` it and compare the bytes to what you uploaded for an end-to-end check.
 
 If `labWithDataRoomAndFiles` comes back `null`, the lab has no data room yet: Step 2 didn't finish. Call `mintLab` again with the same input. This is one of only two nullable queries on the Labs API, so a missing lab nulls the field instead of throwing.
 
@@ -653,18 +656,23 @@ async function main() {
   console.log("4/5 Uploaded — datasetId:", datasetId);
 
   // ---- Step 5: verify ----
-  const verify = await graphql(
-    `query Verify($oclId: String!) {
-      labWithDataRoomAndFiles(oclId: $oclId) {
-        shortname
-        dataRoom { files { path accessLevel version } }
-      }
-    }`,
-    { oclId },
-  );
-  const found = verify.labWithDataRoomAndFiles;
-  if (!found) throw new Error("Lab not found — mintLab did not finish; run again with the same IDEMPOTENCY_KEY");
-  const file = found.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
+  // The file list can trail a finished upload by a few seconds, so poll briefly.
+  let found, file;
+  for (let attempt = 1; attempt <= 10 && !file; attempt++) {
+    if (attempt > 1) await sleep(3000);
+    const verify = await graphql(
+      `query Verify($oclId: String!) {
+        labWithDataRoomAndFiles(oclId: $oclId) {
+          shortname
+          dataRoom { files { path accessLevel version } }
+        }
+      }`,
+      { oclId },
+    );
+    found = verify.labWithDataRoomAndFiles;
+    if (!found) throw new Error("Lab not found — mintLab did not finish; run again with the same IDEMPOTENCY_KEY");
+    file = found.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
+  }
   if (!file) throw new Error("File not found in the data room");
   console.log("5/5 Verified:", file.path, file.accessLevel, "v" + file.version);
   console.log("Lab page:", `${LAB_APP_URL}/labs/${found.shortname}`);
