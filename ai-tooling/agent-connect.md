@@ -148,7 +148,7 @@ Then choose the new Lab on the approval page, as in [Approve the connection](#ap
 ## What each role can do
 
 * **Viewer** lists and reads the Lab's files, including private files that only members can open.
-* **Contributor** does the same and also uploads files, public or private.
+* **Contributor** does the same and also uploads files, public or private, deletes and moves files, and changes a file's details.
 
 That is what the agent can do through Agent Connect. For everything each role allows on a Lab, see the [Capability Matrix](../technical-deep-dive/roles-and-permissions.md#capability-matrix) in Roles & Permissions.
 
@@ -172,6 +172,11 @@ You don't call tools yourself. Ask in plain words, such as "List the files in my
 * `data_room_read` (Viewer): reads one file, including a private one.
 * `data_room_upload` (Contributor): uploads a file, public or private.
 * `data_room_upload_finish` (Contributor): finishes a large public upload started from Claude Code or Codex.
+* `data_room_delete` (Contributor): deletes one file. A folder is not deleted. Deleting a public file does not take back copies already downloaded.
+* `data_room_move` (Contributor): moves one file to a new path. A folder cannot be moved: the agent moves its files one by one. A move never replaces a file already at the new path. The file keeps its ref and version, so its link keeps working, and its history gains a moved entry, which can take a few minutes to appear.
+* `data_room_update_metadata` (Contributor): changes a file's description, tags, categories or searchable text. The details you don't mention keep their values. Tags and categories must already exist among the Molecule app's file categories, with at most three tags. These details are public, also on a private file. It cannot clear a detail, and it changes neither the file's content nor its access level: to change those, upload a new version. Each change is recorded as a new version of the file, with the same content.
+
+Files under `agreements/` are signed legal agreements: no tool deletes, moves or changes them.
 
 ## Upload size
 
@@ -210,7 +215,7 @@ Removing the connector in your app does not remove the agent's role on the Lab; 
 
 **The connection stopped working after a long break.** A connection that goes unused for 90 days ends, and every connection ends after 365 days. Connect again from your app: the same agent comes back.
 
-**An upload is refused because of the agent's role.** The agent is a Viewer. Remove it in Members, then connect again and choose Contributor.
+**An upload, delete, move or change is refused because of the agent's role.** The agent is a Viewer. Remove it in Members, then connect again and choose Contributor.
 
 **The agent says its access was removed after the Lab changed hands.** An agent keeps a Lab only while the person who connected it could still give it its role. For a Contributor agent, that person must still own the Lab. For a Viewer agent, being a Contributor of the Lab is enough. The Lab's new owner can connect their own app.
 
