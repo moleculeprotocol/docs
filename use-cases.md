@@ -94,10 +94,10 @@ For live onchain state the indexer doesn't cover, such as balances or allowances
 1. **Pick the module type.** An **executor** triggers actions from the Lab's account. A **fallback** adds new functions to the Lab. See [Module Registry](technical-deep-dive/module-registry/README.md), [Executor Modules](technical-deep-dive/module-registry/executor-modules.md) and [Fallback Modules](technical-deep-dive/module-registry/fallback-modules.md).
 2. **Learn how the account executes calls.** Modules are called as regular external calls, never through `delegatecall`. See [Architecture](technical-deep-dive/architecture.md).
 3. **Build and test against Base Sepolia.** The registry, factory and validator addresses are on [Supported Networks & Contracts](references/contracts/README.md). For the development cycle, see [Extending Labs with Smart Contract Modules](user-guides/developers-ai-agents.md#extending-labs-with-smart-contract-modules).
-4. **Get it attested, then installed.** Submit the module to the Molecule team for attestation through [Molecule Discord](https://t.co/L0VEiy4Bjk). Once attested, a Lab owner can install it.
+4. **Get it attested, then installed.** Submit the module to the Molecule team for attestation by emailing [support@molecule.to](mailto:support@molecule.to). Once attested, a Lab owner can install it.
 
 ---
 
-Is your use case missing? Ask on the [Molecule Discord](https://t.co/L0VEiy4Bjk). Describe what you're building and we'll point you to the right place.
+Is your use case missing? Ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions). Describe what you're building and we'll point you to the right place.
 
 {% include ".gitbook/includes/support.md" %}

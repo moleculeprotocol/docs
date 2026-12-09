@@ -90,7 +90,7 @@ If you're building an AI research agent, start with BioAgents. Fork the reposito
 
 If you only want Claude, ChatGPT or another chat app to read and add files in a Lab you own, you need no code at all: see [Connect your agent](../ai-tooling/agent-connect.md).
 
-Service tokens are self-issued, and every endpoint, gateway URL and contract address is published — see [Getting Started](../api-reference/getting-started/README.md). Consumer credentials are created on the **API credentials** page of the Labs app — see [Getting Started](../api-reference/getting-started/README.md#a-consumer-credential). Reach out on the [Molecule Discord](https://t.co/L0VEiy4Bjk) for a module attestation request or any integration support.
+Service tokens are self-issued, and every endpoint, gateway URL and contract address is published — see [Getting Started](../api-reference/getting-started/README.md). Consumer credentials are created on the **API credentials** page of the Labs app — see [Getting Started](../api-reference/getting-started/README.md#a-consumer-credential). Email [support@molecule.to](mailto:support@molecule.to) for a module attestation request, and ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions) for integration support.
 
 ### Related
 

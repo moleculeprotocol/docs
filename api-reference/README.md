@@ -117,9 +117,10 @@ curl -X POST https://production.graphql.api.molecule.xyz/graphql \
 
 If you encounter any issues or have questions about the APIs:
 
-- **Discord**: Join our [Discord community](https://t.co/L0VEiy4Bjk) for support
+- **Questions**: ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions)
+- **Bugs**: [open an issue](https://github.com/moleculeprotocol/community/issues/new/choose), including the `requestId` from the failing response
 - **Documentation**: Check the specific API documentation pages linked above
-- **Contact**: Reach out to the Molecule development team
+- **Private matters**: email [support@molecule.to](mailto:support@molecule.to)
 
 ---
 

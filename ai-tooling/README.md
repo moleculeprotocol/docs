@@ -14,4 +14,4 @@ Molecule offers two AI tools. Pick by what you want to do:
 
 **Rule of thumb:** if you want to chat, use MIRA. If you want the chat app you already use to work in a Lab you own, use Agent Connect.
 
-Building your own agent on the Labs API? Start at [Getting Started](../api-reference/getting-started/README.md), and ask us on the [Molecule Discord](https://t.co/L0VEiy4Bjk) if you get stuck.
+Building your own agent on the Labs API? Start at [Getting Started](../api-reference/getting-started/README.md), and ask us in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions) if you get stuck.
