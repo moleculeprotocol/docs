@@ -106,15 +106,6 @@ Caller's acceptance status for the API terms that `issueConsumerCredential` requ
 | `termsVersion` | `String!` | Version of the API terms in force, sent back as `acceptedTermsVersion` once the user has accepted it. |
 | `documents` | [`[ApiTermsDocument!]!`](/api-reference/types.md#apitermsdocument) | Documents making up that version, to show the user before asking for acceptance. |
 
-## AssignmentAgreementType
-
-Which assignment agreement was generated. Derived from the IPNFT id, never supplied by the caller.
-
-| Value | Description |
-| --- | --- |
-| `POI_ASSIGNMENT` | Proof-of-Invention assignment, used when the IPNFT id exceeds the uint128 range. |
-| `RESEARCH_ASSIGNMENT` | Research assignment, used when the IPNFT id is within the uint128 range. |
-
 ## Chain
 
 Blockchain on which IP-NFTs and IP Tokens are deployed.
@@ -499,21 +490,6 @@ Result of finishing a file upload.
 | `message` | `String` | Human-readable status message; mirrors `error.message` on failure. |
 | `error` | [`ApiError`](/api-reference/types.md#apierror) | Null on success. Non-null means the mutation failed. |
 
-## GenerateAssignmentAgreementResult
-
-Result of generateAssignmentAgreement. Success when `isSuccess` is true.
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `agreementCid` | `String` | IPFS CID of the generated agreement document. Null on failure. |
-| `agreementUrl` | `String` | HTTPS gateway URL of the agreement document. Null on failure. |
-| `agreementContentHash` | `String` | SHA-256 of the agreement document as 64 lowercase hex characters without a `0x` prefix, referenced as an agreement `content_hash` in the IPNFT metadata. Null on failure. |
-| `agreementUri` | `String` | IPFS URI of the agreement (`ipfs://<agreementCid>`). Null on failure. |
-| `agreementType` | [`AssignmentAgreementType`](/api-reference/types.md#assignmentagreementtype) | Which agreement was generated, derived from the IPNFT id. Null on failure. |
-| `generatedAt` | `AWSDateTime` | When the agreement document was generated. Null on failure. |
-| `isSuccess` | `Boolean!` | True when the agreement was generated and stored. |
-| `error` | [`EvmTokenizationError`](/api-reference/types.md#evmtokenizationerror) | Null on success. Non-null means the mutation failed. |
-
 ## GenerateDataEncryptionKeyResult
 
 Result of generating a standalone data encryption key.
@@ -563,18 +539,6 @@ Result of generateOclMembershipAgreement. The document is stored in the public O
 | `agreementType` | [`OclAgreementType`](/api-reference/types.md#oclagreementtype) | Always OCL_MEMBERSHIP on success. Null on failure. |
 | `generatedAt` | `AWSDateTime` | When this response was produced, which is informational only and not part of the deterministic stored document. Null on failure. |
 | `isSuccess` | `Boolean!` | True when the agreement was generated and stored. |
-| `error` | [`EvmTokenizationError`](/api-reference/types.md#evmtokenizationerror) | Null on success. Non-null means the mutation failed. |
-
-## GeneratePresignedUploadUrlResult
-
-Result of generateImageUploadUrl. Success when `isSuccess` is true.
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `uploadUrl` | `String` | Pre-signed HTTPS URL for a single PUT of the image; the request's Content-Type must equal the `contentType` the URL was generated for. Null on failure. |
-| `key` | `String` | Storage key of the image (`ipnft-<ipnftId>/<filename>`), to pass as `imageKey` to `uploadMetadataWithImageKey` once the upload completes. Null on failure. |
-| `expiresAt` | `AWSDateTime` | When `uploadUrl` stops accepting uploads. Null on failure. |
-| `isSuccess` | `Boolean!` | True when the URL was generated. |
 | `error` | [`EvmTokenizationError`](/api-reference/types.md#evmtokenizationerror) | Null on success. Non-null means the mutation failed. |
 
 ## GetTermsMessageResult
@@ -1599,16 +1563,6 @@ Result of signLegalAgreement. Success when `error == null`; no partial writes. T
 | `message` | `String` | Human-readable status message; mirrors `error.message` on failure. |
 | `error` | [`ApiError`](/api-reference/types.md#apierror) | Null on success. Non-null means the mutation failed. |
 
-## SignoffMetadataResult
-
-Result of signoffMetadata. Success when `isSuccess` is true.
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `authorization` | `String` | Mint authorization for the IPNFT contract's mint call: a `0x`-hex EIP-191 signature by the Molecule key over `keccak256(abi.encodePacked(minter, to, ipnftId, tokenURI))`. Null on failure. |
-| `isSuccess` | `Boolean!` | True when the terms signature was verified and the authorization issued. |
-| `error` | [`EvmTokenizationError`](/api-reference/types.md#evmtokenizationerror) | Null on success. Non-null means the mutation failed. |
-
 ## SortOrder
 
 Sort direction for the `sortOrder` argument of the list queries.
@@ -1885,17 +1839,6 @@ Result of `updateLabNftMetadata`.
 | `message` | `String` | Human-readable status message; mirrors `error.message` on failure. |
 | `error` | [`ApiError`](/api-reference/types.md#apierror) | Null on success. Non-null means the mutation failed. |
 | `lab` | [`LabRef`](/api-reference/types.md#labref) | Lab as it reads after the update, shaped like `lab(oclId:)`, with the re-derived `shortname` after a rename. Null on failure, and null with `error` unset when the post-write read-back failed. |
-
-## UploadMetadataWithKeyResult
-
-Result of uploadMetadataWithImageKey. Success when `isSuccess` is true.
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `metadataCid` | `String` | IPFS CID of the stored IPNFT metadata document, used as `metadataCid` for `getTermsMessage` and as the mint's `tokenURI`. Null on failure. |
-| `metadataUrl` | `String` | HTTPS gateway URL of the stored metadata document. Null on failure. |
-| `isSuccess` | `Boolean!` | True when the metadata was validated and stored. |
-| `error` | [`EvmTokenizationError`](/api-reference/types.md#evmtokenizationerror) | Null on success. Non-null means the mutation failed. |
 
 ## User
 
