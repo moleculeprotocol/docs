@@ -503,6 +503,12 @@ query GetAgreements($id: ID!) {
 
 ## Agent Connect
 
+### Delete, move and change files
+
+**Addition, 2026-12-08.** A Contributor agent connected through Agent Connect can now delete a file, move a file to a new path, and change a file's description, tags, categories or searchable text, with the tools `data_room_delete`, `data_room_move` and `data_room_update_metadata`. Each tool works on one file, never a folder, and refuses files under `agreements/`. A move keeps the file's ref and version and never replaces a file at the new path. A details change keeps the file's content and access level and is recorded as a new version. The changes go through the Labs API's `deleteDataRoomFile`, `moveEntry` and `updateFileMetadata` and are attributed to the agent's own wallet. List: [Tools](../ai-tooling/agent-connect.md#tools).
+
+**Migration:** None. This is an addition: the Labs API is unchanged, and existing integrations are not affected.
+
 ### Connect a chat app to a Lab
 
 **Addition, 2026-10-30.** A scientist can now connect Claude, ChatGPT, Codex, Grok or Cursor to a Lab they own with no code, no keys and no consumer credential: they paste `https://mcp.molecule.xyz` into the app and approve the connection in the browser. Each app gets its own agent with its own wallet, which the scientist adds to the Lab as a Viewer or Contributor, flagged as an agent. What the agent uploads is attributed to its own wallet, like any other caller's writes. Walkthrough: [Connect your agent](../ai-tooling/agent-connect.md).
