@@ -98,6 +98,6 @@ For live onchain state the indexer doesn't cover, such as balances or allowances
 
 ---
 
-Is your use case missing? Ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions). Describe what you're building and we'll point you to the right place.
+Is your use case missing? Ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions), or email [support@molecule.to](mailto:support@molecule.to) if you don't use GitHub. Describe what you're building and we'll point you to the right place.
 
 {% include ".gitbook/includes/support.md" %}
