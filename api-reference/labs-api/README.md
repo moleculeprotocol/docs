@@ -102,7 +102,7 @@ If you encounter any issues or have questions about the Labs API:
 
 1. Check this documentation and the [troubleshooting section](../errors.md#labs-troubleshooting)
 2. Run the [Tutorials](../getting-started/README.md) against the [sandbox](../sandbox.md) — each step lists its expected response and failure modes
-3. Join our [Discord community](https://t.co/L0VEiy4Bjk) for support, quoting the `requestId` from the failing response
+3. Ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions), or [open an issue](https://github.com/moleculeprotocol/community/issues/new/choose) for a bug, quoting the `requestId` from the failing response
 
 ---
 

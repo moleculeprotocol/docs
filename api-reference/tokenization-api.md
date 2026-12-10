@@ -220,7 +220,7 @@ For complete code examples including:
 * Error handling and retry logic
 * Safe multisig integration
 
-Contract addresses, ABIs and interfaces are published in the [Contracts reference](../references/contracts/README.md) — [`OclTokenizer`](../references/contracts/tokenizer.md), [`IPToken`](../references/contracts/ipt.md), [`AccessResolver`](../references/contracts/accessresolver.md) — so no request is needed for those. For the remaining narrative material (Safe multisig integration, worked retry logic), ask on the [Molecule Discord](https://t.co/L0VEiy4Bjk), naming the Technical Integration Guide.
+Contract addresses, ABIs and interfaces are published in the [Contracts reference](../references/contracts/README.md) — [`OclTokenizer`](../references/contracts/tokenizer.md), [`IPToken`](../references/contracts/ipt.md), [`AccessResolver`](../references/contracts/accessresolver.md) — so no request is needed for those. For the remaining narrative material (Safe multisig integration, worked retry logic), ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions), naming the Technical Integration Guide.
 
 ### Basic Example Structure
 
@@ -290,8 +290,8 @@ For assistance with the Tokenization API:
 
 * **Smart contracts**: addresses, ABIs and interfaces are published in the [Contracts reference](../references/contracts/README.md) — no request needed
 * **Consumer credential**: created on the **API credentials** page of the Labs app — see [Getting Started](getting-started/README.md#a-consumer-credential)
-* **Technical Integration Guide**: ask on Discord, naming the guide
-* **Discord**: join our [community](https://t.co/L0VEiy4Bjk) for support
+* **Technical Integration Guide**: ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions), naming the guide
+* **Questions and bugs**: ask in [GitHub Discussions](https://github.com/moleculeprotocol/community/discussions), or [open an issue](https://github.com/moleculeprotocol/community/issues/new/choose) for a bug
 
 ***
 
