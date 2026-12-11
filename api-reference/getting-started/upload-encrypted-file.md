@@ -9,12 +9,12 @@ icon: lock
 
 Same lab, same three-call upload — but the bytes are AES-256-GCM encrypted locally before they leave your machine, and decryption is gated on live onchain state. Encryption is a first-class flow, not an appendix: reach for it whenever the file is confidential and access should follow the lab's roles.
 
-**Steps 1–3 are identical to [Create a lab and upload a public file](create-lab-and-upload-file.md)** — get a service token, mint, register. Pick up here with `oclId`, `labAccountAddress`, `account` and `serviceToken` already in hand (or with any lab you already hold a role on).
+**Steps 1–3 are identical to [Create a lab and upload a public file](create-lab-and-upload-file.md)** — get a service token, create the lab with `mintLab`, and repeat the call until it is finished. Pick up here with `oclId`, `labAccountAddress` (the `accountAddress` that `mintLab` returned), `account` and `serviceToken` already in hand (or with any lab you already hold a role on).
 
 Conceptually: the backend hands you a one-shot data encryption key (DEK) in two forms — plaintext, and wrapped by the key custodian. You encrypt with the plaintext copy, throw it away, and store the wrapped copy in the file's metadata alongside the conditions under which the custodian may unwrap it again. Full model: [Data Privacy & Access](../../technical-deep-dive/data/data-privacy-and-access.md).
 
 {% hint style="info" %}
-**Before you start:** you need the [two prerequisites](README.md#prerequisites) — a `mol_` consumer credential and a funded Base Sepolia wallet — plus the [shared setup block](shared-setup.md), which defines the config constants and the `graphql()` / `assertOk()` helpers every snippet below uses. The [complete script](#complete-script) at the end of this page carries all of it inline and runs standalone. Unfamiliar with a term used here? See the [Glossary](../../references/glossary.md).
+**Before you start:** you need the [two prerequisites](README.md#prerequisites) — a `mol_` consumer credential and a keypair — plus the [shared setup block](shared-setup.md), which defines the config constants and the `graphql()` / `assertOk()` helpers every snippet below uses. The [complete script](#complete-script) at the end of this page carries all of it inline and runs standalone. Unfamiliar with a term used here? See the [Glossary](../../references/glossary.md).
 {% endhint %}
 
 ## Step 4a: Get a DEK
@@ -236,7 +236,7 @@ assertOk(finishResult.finishCreateOrUpdateFile, "finishCreateOrUpdateFile");
 | `VALIDATION_FAILED`, `reason: INVALID_ACCESS_LEVEL` | `PUBLIC` on an encrypted file | Use `HOLDERS` or `ADMIN` |
 | `UNAUTHORIZED` on `generateDataEncryptionKey` | No write role on the lab | Owner or Contributor required |
 | `UPSTREAM_UNAVAILABLE`, "Path is occupied" on `finish` | A file already exists at that `path` — usually a re-run against the same lab | **Not retryable despite the code.** Pick a new `path`, or send `ref` (the previous `datasetId`) instead to add a version |
-| `NOT_FOUND` on the first call after a mint | The mint is not indexed yet, even though `createLab` succeeded | Retry with [`withIndexerLagRetry`](shared-setup.md) — see [Step 4 of Create a lab and upload a public file](create-lab-and-upload-file.md#step-4-upload-the-file) |
+| `NOT_FOUND` on the first call after creating the lab | The lab is not finished, or, on a lab you minted from your own wallet, not indexed yet | Check that `mintLab` ended with `error: null`, or retry with [`withIndexerLagRetry`](shared-setup.md) — see [Step 4 of Create a lab and upload a public file](create-lab-and-upload-file.md#step-4-upload-the-file) |
 
 ## Step 5: Verify by decrypting it
 
@@ -312,31 +312,22 @@ Steps 1–3 are verbatim from [Create a lab and upload a public file](create-lab
 
 ```javascript
 #!/usr/bin/env node
-import { webcrypto, randomBytes, createHash } from "node:crypto";
+import { webcrypto, randomBytes, createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  parseAbi,
-  parseEventLogs,
-} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains"; // production: `base`
 
 const GRAPHQL_URL = "https://sandbox.graphql.api.molecule.xyz/graphql";
-const CHAIN = baseSepolia;
-const FACTORY_ADDRESS = "0x66CCDDbe7d5EF968d0EFD8F6f7B2A3Ee527825DB";
-const LABNFT_ADDRESS = "0x0FCACD29bE871688EeF853e9fBc6DCEA78343a14";
 const ACCESS_RESOLVER_ADDRESS = "0xE4Dc90D9C5a9331046aFC2Cd569D9f055f3d90fe";
 const ACCESS_CONDITION_CHAIN = "baseSepolia";
 const SERVICE_NAME = "tutorial-agent";
 
 const CONSUMER_CREDENTIAL = process.env.CONSUMER_CREDENTIAL;
-const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY;
-// Optional: reuse an existing lab instead of minting a new one.
+const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY; // signs messages only; needs no ETH
+// Optional: reuse an existing lab instead of creating a new one.
 const EXISTING_OCL_ID = process.env.OCL_ID;
+// Set IDEMPOTENCY_KEY to the key a previous run printed to finish that run's lab.
+const IDEMPOTENCY_KEY = process.env.IDEMPOTENCY_KEY ?? randomUUID();
 
 let serviceToken;
 
@@ -426,13 +417,48 @@ function buildTeamConditions(oclId, labAccountAddress) {
   ]);
 }
 
+const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
+  mintLab(input: $input) {
+    oclId
+    shortname
+    accountAddress
+    failedStep
+    error { code message requestId retryable details }
+  }
+}`;
+
+// Reasons that mean "the same call, repeated, can still finish the lab".
+const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Calls mintLab with the same input until the lab is finished or the answer
+// is one that repeating cannot change. Never changes the key.
+async function mintLabUntilDone(input, { attempts = 20 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let result;
+    try {
+      result = (await graphql(MINT_LAB, { input })).mintLab;
+    } catch (err) {
+      // A timeout or a dropped connection: the call may still be running on
+      // the server. Repeat it with the same input; the repeat waits for it.
+      if (attempt >= attempts) throw err;
+      await sleep(5000);
+      continue;
+    }
+    if (!result.error) return result;
+    const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
+    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
+    if (!retry || attempt >= attempts) return result;
+    console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
+    await sleep(retryAfterSeconds * 1000);
+  }
+}
+
 async function main() {
   const filePath = process.argv[2];
   if (!filePath) throw new Error("Usage: node upload-encrypted-file.js <file-to-encrypt-and-upload>");
 
   const account = privateKeyToAccount(WALLET_PRIVATE_KEY);
-  const publicClient = createPublicClient({ chain: CHAIN, transport: http() });
-  const walletClient = createWalletClient({ account, chain: CHAIN, transport: http() });
 
   // ---- Step 1: service token ----
   // Fetch → sign → redeem, back to back: the message holds a single-use nonce
@@ -443,7 +469,7 @@ async function main() {
     }`,
     { walletAddress: account.address, serviceName: SERVICE_NAME },
   );
-  const messageSignature = await walletClient.signMessage({
+  const messageSignature = await account.signMessage({
     message: signInMessage.getServiceSignInMessage.message,
   });
   const tokenResult = await graphql(
@@ -459,7 +485,7 @@ async function main() {
   serviceToken = tokenResult.generateServiceToken.token;
   console.log("1/6 Got service token");
 
-  // ---- Steps 2 & 3: mint + register (skipped when OCL_ID is provided) ----
+  // ---- Steps 2 & 3: create the lab (skipped when OCL_ID is provided) ----
   let oclId = EXISTING_OCL_ID;
   let labAccountAddress;
 
@@ -472,46 +498,22 @@ async function main() {
     labAccountAddress = existing.labWithDataRoomAndFiles.labAccountAddress;
     console.log("2-3/6 Reusing lab", oclId);
   } else {
-    const factoryAbi = parseAbi([
-      "function mintAndCreateAccount(address to) external payable returns (address account, uint256 tokenId)",
-    ]);
-    const labNftAbi = parseAbi([
-      "function mintFeeWei() external view returns (uint256)",
-      "event OclIdentityCreated(address indexed account, bytes32 indexed oclId, uint256 indexed tokenId, bytes32 salt, uint256 canonicalChainId)",
-    ]);
-    const mintFeeWei = await publicClient.readContract({
-      address: LABNFT_ADDRESS,
-      abi: labNftAbi,
-      functionName: "mintFeeWei",
+    // The name is derived from the key, so a re-run with the same key sends
+    // the same input.
+    console.log("2/6 Creating the lab — idempotency key:", IDEMPOTENCY_KEY);
+    const lab = await mintLabUntilDone({
+      idempotencyKey: IDEMPOTENCY_KEY,
+      name: `Tutorial lab ${IDEMPOTENCY_KEY.slice(0, 8)}`,
     });
-    const mintTxHash = await walletClient.writeContract({
-      address: FACTORY_ADDRESS,
-      abi: factoryAbi,
-      functionName: "mintAndCreateAccount",
-      args: [account.address],
-      value: mintFeeWei,
-    });
-    const mintReceipt = await publicClient.waitForTransactionReceipt({ hash: mintTxHash });
-    const [identity] = parseEventLogs({
-      abi: labNftAbi,
-      eventName: "OclIdentityCreated",
-      logs: mintReceipt.logs.filter((l) => l.address.toLowerCase() === LABNFT_ADDRESS.toLowerCase()),
-    });
-    oclId = identity.args.oclId;
-    labAccountAddress = identity.args.account;
-    console.log("2/6 Minted LabNFT — oclId:", oclId);
-
-    const createLabResult = await graphql(
-      `mutation CreateLab($oclId: String!) {
-        createLab(input: { oclId: $oclId }) {
-          error { code message requestId retryable details }
-          lab { labAccountAddress }
-        }
-      }`,
-      { oclId },
-    );
-    assertOk(createLabResult.createLab, "createLab");
-    console.log("3/6 Lab registered");
+    if (lab.failedStep === "METADATA") {
+      // The lab exists under its default name. Name it with updateLabNftMetadata.
+      console.warn(`3/6 Lab ${lab.oclId} exists, but its name was not applied: ${lab.error.code}`);
+    } else {
+      assertOk(lab, "mintLab");
+      console.log("3/6 Lab created — oclId:", lab.oclId);
+    }
+    oclId = lab.oclId;
+    labAccountAddress = lab.accountAddress;
   }
 
   // ---- Step 4a: DEK ----
@@ -652,6 +654,8 @@ node upload-encrypted-file.js ./confidential-results.csv
 OCL_ID="0x0101…" WALLET_PRIVATE_KEY="0x..." CONSUMER_CREDENTIAL="mol_…" \
 node upload-encrypted-file.js ./confidential-results.csv
 ```
+
+If a run stops before the lab is finished, run it again with `IDEMPOTENCY_KEY` set to the key it printed in step 2. It finishes the same lab instead of creating a new one.
 
 ***
 

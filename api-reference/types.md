@@ -1281,6 +1281,45 @@ Exact-match filters for `markets`, combined with AND; text matches ignore case. 
 | `token` | Not a usable sort key; the request fails with `INTERNAL_ERROR`. Use `iptId` instead. |
 | `iptId` |  |
 
+## MintLabInput
+
+Input for `mintLab`. Metadata fields follow the rules of `UpdateLabNftMetadataInput`; an omitted or `null` optional field is left unset.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `idempotencyKey` | `String!` | Key naming this request for this caller, 1-128 printable ASCII characters without spaces. Reuse with other input or from another wallet fails with `CONFLICT`, reason `LAB_MINT_IDEMPOTENCY_KEY_REUSED`. |
+| `name` | `String!` | Display name, 2-100 characters, from which the lab's shortname is derived. A name whose shortname is already taken fails with `CONFLICT` before anything is minted. |
+| `description` | `String` | Description of the lab. |
+| `image` | `String` | URL of the lab's image. To host one with Molecule, call `generateLabImageUploadUrl` after the mint. |
+| `externalUrl` | `String` | External link for the lab. |
+| `websiteUrl` | `AWSURL` | Website URL, using absolute HTTPS without credentials, at most 2048 characters. Invalid URLs fail with `VALIDATION_FAILED`. |
+| `xUrl` | `AWSURL` | X (Twitter) profile URL; validation matches `MintLabInput.websiteUrl`. |
+| `telegramUrl` | `AWSURL` | Telegram group or channel URL; validation matches `MintLabInput.websiteUrl`. |
+| `governanceUrl` | `AWSURL` | Governance forum or voting URL; validation matches `MintLabInput.websiteUrl`. |
+| `projectFormat` | `String` | Active slug from `LabTaxonomyResult.projectFormats`. Unknown or retired slugs fail with `VALIDATION_FAILED`, with the rejected slug in error details. |
+| `therapeuticFields` | `[String!]` | Active slugs from `LabTaxonomyResult.therapeuticFields`, deduplicated in order. More than 10 unique slugs or unknown or retired slugs fail with `VALIDATION_FAILED`. |
+
+## MintLabResult
+
+Result of `mintLab`. Success when `error` is null.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `oclId` | `String` | 32-byte OCL id of the new lab, set once the mint is confirmed, also when `error` is non-null. Null before that. |
+| `shortname` | `String` | Shortname of the lab on success. Null on failure, and on success when it could not be read; then read the lab by `oclId`. |
+| `accountAddress` | `String` | ERC-6551 token-bound smart-account address of the lab, lowercased; set and null together with `oclId`. |
+| `failedStep` | [`MintLabStep`](/api-reference/types.md#mintlabstep) | Step that failed after the mint, with its failure in `error`; the lab exists and keeps its default name. Null otherwise. |
+| `error` | [`ApiError`](/api-reference/types.md#apierror) | Null on success; otherwise the failure. With reason `LAB_MINT_PENDING` the lab may still complete; call again with the same input. |
+
+## MintLabStep
+
+Step of `mintLab` that runs after the mint. After finishing `METADATA` with `updateLabNftMetadata`, do not call `mintLab` again with that idempotency key: it applies the original input again. A `METADATA` failure with reason `SHORTNAME_TAKEN` is finished only with `updateLabNftMetadata` and another name.
+
+| Value | Description |
+| --- | --- |
+| `DATA_ROOM` | Creating the data room. Finish only by calling `mintLab` again with the same input. |
+| `METADATA` | Applying the metadata. Finish by calling `mintLab` again with the same input, or with `updateLabNftMetadata`. |
+
 ## MoleculeLabActivityFilters
 
 Filters for the `Lab.activity` field. That field is not served by this API (see its description), so these filters have no effect.

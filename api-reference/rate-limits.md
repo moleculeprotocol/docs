@@ -28,6 +28,7 @@ For how a refused request looks on the wire and how to retry it, see [Errors](er
 | [Per-field selection](#per-field-selection-limits) | one field's own sub-selection | depth 6, 100 selections | `COMPLEXITY_LIMIT_EXCEEDED` | Yes |
 | [List size](#lists-without-paging-arguments) | 11 list fields with no paging arguments | 1000 items; 50 for `Token.relations` and `Token.markets` | `COMPLEXITY_LIMIT_EXCEEDED` | Yes |
 | [Page size and filters](#page-size-sorting-and-filters) | connection arguments | 100 per page, 3 sort keys, 100 ids, 200-character strings | `VALIDATION_FAILED` | Yes |
+| [Sponsored lab mints](#sponsored-lab-mints) | `mintLab`, per rolling 24 hours | 10 per person, 100 per partner credential, 500 for all callers | `RATE_LIMITED` | Yes |
 | [Storage](#storage) | each lab's data room | 5 GB | contact Molecule | Yes |
 | [Concurrency](#concurrency) | none | no limit | `TIMEOUT` or `INTERNAL_ERROR` under load | — |
 
@@ -183,6 +184,20 @@ Over a limit, the query fails with `VALIDATION_FAILED`, and `details.field` name
 
 ---
 
+## Sponsored lab mints
+
+[`mintLab`](labs-api/lab-management.md#mint-lab) creates a lab with Molecule paying the gas, so the number of labs it mints is capped. Unlike the cost budget, these caps **are** enforced. Each counts the mints of the last 24 hours, on a rolling window:
+
+| Who | Mints per rolling 24 hours |
+| --- | --- |
+| One person, across all of their personal credentials and their signed-in session | 10 |
+| One partner credential | 100, unless agreed otherwise with Molecule |
+| All callers together | 500 |
+
+Over a cap, `mintLab` mints nothing and returns `RATE_LIMITED` with `details.reason` `LAB_MINT_OWNER_LIMIT` or `LAB_MINT_GLOBAL_LIMIT`, and `details.retryAfterSeconds`. A refused call uses up nothing, and a call still running counts until it ends. Minting from your own wallet is not capped. The full rules, with an example response: [Sponsored mint limits](labs-api/lab-management.md#sponsored-mint-limits).
+
+---
+
 ## Storage
 
 Each lab's data room can hold **5 GB** by default. Molecule can raise the limit for a lab on request. See [Files › Storage Limits](labs-api/files.md#storage-limits).
@@ -219,6 +234,7 @@ The [sandbox](sandbox.md) runs the production release with production's configur
 | Query depth | 10 | 10 |
 | Introspection | disabled | disabled |
 | Per-field selection, list size, page size and filters | same | same |
+| Sponsored lab mints | 10 / 100 / 500 per rolling 24 hours, enforced | 10 / 100 / 500 per rolling 24 hours, enforced |
 
 Credentials are per environment: each one has its own budget in the environment that issued it.
 

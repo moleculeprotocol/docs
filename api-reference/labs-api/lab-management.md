@@ -1,12 +1,244 @@
 # Lab Management
 
-Operations for creating and administering a Lab: creating the dataroom, managing its LabNFT display metadata, managing members, and linking its decentralised identifier (DID).
+Operations for creating and administering a Lab: creating it, managing its LabNFT display metadata, managing members, and linking its decentralised identifier (DID).
+
+***
+
+## Two ways to create a lab
+
+| Path | What you call | Gas | Use it when |
+| ---- | ------------- | --- | ----------- |
+| **Sponsored mint** (default) | [`mintLab`](#mint-lab), one mutation | Paid by Molecule. Your wallet needs no ETH | You want a lab from code. This is the path the [tutorials](../getting-started/README.md) use |
+| **Mint from your own wallet** | [`OnChainLabFactory.mintAndCreateAccount`](#mint-the-labnft), then [`createLab`](#create-lab) and [`updateLabNftMetadata`](#update-labnft-metadata) | Paid by your wallet | You want to send the mint yourself, or you have reached the [sponsored mint limits](#sponsored-mint-limits) |
+
+Both paths end in the same place: a LabNFT owned by your wallet, its ERC-6551 account (Token Bound Account), a data room, and the lab's display metadata. You can also create a lab in the Molecule app, which needs no code: see [Creating a Lab](../../user-guides/scientists-researchers.md#creating-a-lab).
+
+***
+
+## Mint Lab
+
+{% include "../../.gitbook/includes/api/mutation-mintlab.md" %}
+
+`mintLab` does everything that creating a lab takes in one call. It mints the LabNFT to your wallet with Molecule paying the gas, creates the lab's data room and applies the name and other metadata you send. Your wallet only signs the sign-in message for its service token, so it needs no ETH.
+
+> **Authentication**: a `mol_` consumer credential in `Authorization` together with a [self-issued](service-tokens.md#obtaining-a-token) service token in `X-Service-Token`, or a signed-in Privy session. The LabNFT goes to the wallet that the service token or session proves; no input field names a recipient. A service token on its own, without a consumer credential that identifies you, is refused with `UNAUTHORIZED` and `details.reason: LAB_MINT_CREDENTIAL_REQUIRED`, because the [limits](#sponsored-mint-limits) are counted per credential owner.
+
+{% hint style="warning" %}
+**`mintLab` is not available through the [x402 gateway](../x402-gateway.md).** The gateway has no route for it, and a service token issued by the gateway is refused. Call `mintLab` directly with a consumer credential.
+{% endhint %}
+
+**GraphQL Mutation:**
+
+```graphql
+mutation MintLab($input: MintLabInput!) {
+  mintLab(input: $input) {
+    oclId
+    shortname
+    accountAddress
+    failedStep
+    error {
+      code
+      message
+      requestId
+      retryable
+      details
+    }
+  }
+}
+```
+
+**Example Request:**
+
+```bash
+curl -X POST https://sandbox.graphql.api.molecule.xyz/graphql \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: YOUR_CONSUMER_CREDENTIAL' \
+  -H 'X-Service-Token: YOUR_SERVICE_TOKEN' \
+  -d '{
+    "query": "mutation MintLab($input: MintLabInput!) { mintLab(input: $input) { oclId shortname accountAddress failedStep error { code message requestId retryable details } } }",
+    "variables": {
+      "input": {
+        "idempotencyKey": "8b0f9a52-4c1e-4d7a-9b33-0e6f2c7d1a45",
+        "name": "ApoB Lab",
+        "description": "Lipoprotein research"
+      }
+    }
+  }'
+```
+
+**Success Response:**
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": "0x01010000000000000000002a1234567890123456789012345678901234567890",
+      "shortname": "apob-lab",
+      "accountAddress": "0x1234567890123456789012345678901234567890",
+      "failedStep": null,
+      "error": null
+    }
+  }
+}
+```
+
+`oclId` identifies the lab in every later call. `shortname` is the lab's page slug, derived from `name`: the lab page is at `https://sandbox.app.molecule.xyz/labs/apob-lab` on the sandbox.
+
+### Idempotency and retrying
+
+Every call carries an `idempotencyKey` that you choose, such as a UUID (universally unique identifier). It names one lab you mean to create. Generate it once, store it before the first call, and send the same key with the same input on every repeat.
+
+**Repeating a call with the same key and the same input never mints a second lab.** The repeat picks up the request where it stopped and returns its current state. That makes the rule for every uncertain outcome simple: call again with the same input.
+
+* **On `LAB_MINT_PENDING`**, call again after `details.retryAfterSeconds`.
+* **On a timeout, a dropped connection or an unexpected error**, call again with the same input. The first call may still be running on the server, and the repeat waits for it.
+* **Never switch to a new key** while a request is unfinished. A new key starts a new lab, and a lab cannot be deleted.
+
+Keys are per caller: two callers can use the same key without affecting each other. A key you reuse with different input, or from another wallet, fails with `CONFLICT` and `details.reason: LAB_MINT_IDEMPOTENCY_KEY_REUSED`.
+
+### Pending result
+
+A mint takes some seconds to confirm onchain, and a call stops waiting before the API times out. When the lab is not finished yet, the call returns `LAB_MINT_PENDING`:
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": null,
+      "shortname": null,
+      "accountAddress": null,
+      "failedStep": null,
+      "error": {
+        "code": "UPSTREAM_UNAVAILABLE",
+        "message": "The lab is still being created. Call again with the same input to pick it up.",
+        "requestId": "3d9a7c10-5e2b-4f8a-a1c6-7b0e9d2f4c81",
+        "retryable": true,
+        "details": "{\"reason\":\"LAB_MINT_PENDING\",\"retryAfterSeconds\":5}"
+      }
+    }
+  }
+}
+```
+
+`oclId` and `accountAddress` stay `null` until the mint is confirmed. Once it is, they are set on every later answer, a pending one included. Call again with the same input until `error` is `null`:
+
+```javascript
+const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
+
+let result;
+for (let attempt = 1; attempt <= 20; attempt++) {
+  result = (await graphql(MINT_LAB, { input })).mintLab; // the same input, the same key
+  if (!result.error) break;
+  const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
+  const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
+  if (!retry) break;
+  await new Promise((r) => setTimeout(r, retryAfterSeconds * 1000));
+}
+```
+
+[Step 2 of Create a lab and upload a public file](../getting-started/create-lab-and-upload-file.md#step-2-create-the-lab) has the complete version, which also repeats the call after a timeout.
+
+### When a step after the mint fails
+
+After the mint, `mintLab` creates the data room and then applies the metadata. If one of those steps fails, the lab already exists: a mint cannot be undone. The answer then carries the lab's `oclId` and `accountAddress`, names the step in `failedStep`, and gives its failure in `error`. The lab keeps its default name, `Lab #<tokenId>`, and the shortname `lab-<tokenId>` until the metadata is applied.
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": "0x01010000000000000000002a1234567890123456789012345678901234567890",
+      "shortname": null,
+      "accountAddress": "0x1234567890123456789012345678901234567890",
+      "failedStep": "METADATA",
+      "error": {
+        "code": "CONFLICT",
+        "message": "The shortname derived from this name is already in use",
+        "requestId": "a4f2e9b1-7c3d-4e60-8b15-2d9c0f6a3e77",
+        "retryable": false,
+        "details": "{\"reason\":\"SHORTNAME_TAKEN\",\"field\":\"name\"}"
+      }
+    }
+  }
+}
+```
+
+How to finish the lab depends on the step:
+
+| `failedStep` | How to finish |
+| ------------ | ------------- |
+| `DATA_ROOM` | Call `mintLab` again with the same input. This is the only way to finish this step |
+| `METADATA` | Call `mintLab` again with the same input, or set the metadata yourself with [`updateLabNftMetadata`](#update-labnft-metadata). With `details.reason: SHORTNAME_TAKEN`, another lab took the name after the mint, so only `updateLabNftMetadata` with a different name finishes it |
+
+Once you have finished a `METADATA` failure with `updateLabNftMetadata`, do not call `mintLab` again with that key: the repeat would apply the original input again, over your change.
+
+### Sponsored mint limits
+
+Molecule pays the gas for every `mintLab`, so the number of sponsored mints is capped. Each cap counts the mints of the last 24 hours, on a rolling window:
+
+| Who | Mints per rolling 24 hours |
+| --- | -------------------------- |
+| One person, across all of their personal `mol_usr-…` credentials and their signed-in session | 10 |
+| One partner credential | 100, unless agreed otherwise with Molecule |
+| All callers together | 500 |
+
+The caps are the same on the sandbox and in production. A call that is refused uses up nothing: you can repeat it later with the same key and input. A call that is still running counts toward the cap until it ends.
+
+Over a cap, `mintLab` mints nothing and returns `RATE_LIMITED`, with the time to wait in `details.retryAfterSeconds`:
+
+```json
+{
+  "data": {
+    "mintLab": {
+      "oclId": null,
+      "shortname": null,
+      "accountAddress": null,
+      "failedStep": null,
+      "error": {
+        "code": "RATE_LIMITED",
+        "message": "This caller reached its limit of sponsored lab mints. Retry after the interval given in details.retryAfterSeconds.",
+        "requestId": "6e1b4d07-2a9f-4c38-b5e0-9f7a3c1d8b62",
+        "retryable": true,
+        "details": "{\"reason\":\"LAB_MINT_OWNER_LIMIT\",\"retryAfterSeconds\":41260}"
+      }
+    }
+  }
+}
+```
+
+`details.retryAfterSeconds` is the time until your oldest counted mint leaves the window, which can be hours. A cap that is only reached because other calls of yours are still running gets a short interval of 2 to 10 seconds instead, and a message that says so: send fewer calls at the same time. If you need more labs than the cap allows, [mint from your own wallet](#mint-the-labnft) or contact Molecule.
+
+### Error reasons
+
+`mintLab` reports failures in-band, like every mutation: `error` is `null` on success. Branch on `error.code` and `details.reason`, read with the tolerant [`parseDetails`](../errors.md#reading-details), never on the message text.
+
+| `error.code` | `details.reason` | What happened | What to do |
+| ------------ | ---------------- | ------------- | ---------- |
+| `UPSTREAM_UNAVAILABLE` | `LAB_MINT_PENDING` | The lab is still being created | Call again with the same input after `retryAfterSeconds` |
+| `RATE_LIMITED` | `LAB_MINT_IN_PROGRESS` | Another call is working on the request with this key | Call again with the same input after `retryAfterSeconds` |
+| `UPSTREAM_UNAVAILABLE` | `LAB_MINT_RELAYER_UNAVAILABLE` | The mint could not be prepared, or its outcome could not be read | Call again with the same input |
+| `RATE_LIMITED` | `LAB_MINT_OWNER_LIMIT` | You reached your cap of sponsored mints | Wait `retryAfterSeconds`, or mint from your own wallet. See [Sponsored mint limits](#sponsored-mint-limits) |
+| `RATE_LIMITED` | `LAB_MINT_GLOBAL_LIMIT` | All callers together reached the cap | Wait `retryAfterSeconds`, or mint from your own wallet |
+| `UPSTREAM_UNAVAILABLE` | `LAB_MINT_LIMIT_UNAVAILABLE` | The limits could not be checked, so nothing was minted | Call again after `retryAfterSeconds` |
+| `FAILED_PRECONDITION` | `LAB_MINT_FEE_ABOVE_ZERO` | Sponsored mints are paused because the LabNFT mint fee is above 0. Nothing was minted | Mint from your own wallet, or try again later |
+| `UPSTREAM_UNAVAILABLE` | `CHAIN` | The mint fee could not be read from the chain, so nothing was minted | Call again later |
+| `CONFLICT` | `SHORTNAME_TAKEN` | Without `failedStep`: the shortname derived from `name` is taken, and nothing was minted. With `failedStep: METADATA`: see [above](#when-a-step-after-the-mint-fails) | Without `failedStep`, send another `name`. The key was not used up, so you can keep it |
+| `CONFLICT` | `LAB_MINT_IDEMPOTENCY_KEY_REUSED` | The key was used before with other input, or from another wallet | Send the original input, or use a new key for a new lab |
+| `CONFLICT` | `LAB_MINT_REVERTED` | The mint was mined but reverted. No lab exists, and the request is finished | Use a new key to try again |
+| `FAILED_PRECONDITION` | `LAB_MINT_OUTCOME_UNKNOWN` | The mint's outcome cannot be settled automatically, so a lab may or may not have been minted to your wallet. The request is finished under this key | Contact Molecule with the `requestId` before you try again |
+| `VALIDATION_FAILED` | varies, with `details.field` | An input field is not valid: the key, the name, a URL or a taxonomy slug | Fix the field named in `details.field`. Nothing was minted |
+| `UNAUTHORIZED` | `LAB_MINT_CREDENTIAL_REQUIRED` | The request carries no consumer credential or session that identifies you | Send your `mol_` credential in `Authorization` together with the service token |
 
 ***
 
 ## Mint the LabNFT
 
-Before `createLab` can attach a dataroom, an onchain lab (OCL) has to exist: a LabNFT minted to your wallet with its ERC-6551 account (Token Bound Account) deployed. This step is **onchain only** — there is no Labs API mutation for it. See [Lab Creation](../../technical-deep-dive/architecture.md#lab-creation) for the contract-level flow and [Molecule Labs](../../technical-deep-dive/onchain-lab.md) for what a Lab is. If you'd rather not touch contracts directly, the Molecule app does this for you — see [Creating a Lab](../../user-guides/scientists-researchers.md#creating-a-lab). For a runnable end-to-end version of the mint, see [Step 2 of Create a lab and upload a public file](../getting-started/create-lab-and-upload-file.md#step-2-mint-the-labnft).
+{% hint style="info" %}
+**This is the second path: minting from your own wallet.** Your wallet sends the transaction and pays the gas, then you register the lab with `createLab` and set its name with `updateLabNftMetadata`. If you want a lab without holding ETH, use [`mintLab`](#mint-lab) instead.
+{% endhint %}
+
+Before `createLab` can attach a data room, an onchain lab (OCL) has to exist: a LabNFT minted to your wallet with its ERC-6551 account (Token Bound Account) deployed. On this path you send that transaction yourself. See [Lab Creation](../../technical-deep-dive/architecture.md#lab-creation) for the contract-level flow and [Molecule Labs](../../technical-deep-dive/onchain-lab.md) for what a Lab is.
+
+Your wallet needs ETH for gas: testnet ETH on Base Sepolia for the [sandbox](../sandbox.md#testnet-funds), from a [Base Sepolia faucet](https://docs.base.org/base-chain/tools/network-faucets), or real ETH on Base in production.
 
 ### Contract Addresses
 
@@ -118,7 +350,7 @@ Once you have `oclId`, continue to [Create Lab](#create-lab) below.
 
 {% include "../../.gitbook/includes/api/mutation-createlab.md" %}
 
-> **Prerequisite — the LabNFT must be minted first.** `createLab` does not mint anything; it attaches a dataroom to an OCL that already exists onchain. See [Mint the LabNFT](#mint-the-labnft) above for the contract call and how to derive `oclId` from the result. If you'd rather not touch the contracts directly, the Molecule app does this for you — see [Creating a Lab](../../user-guides/scientists-researchers.md#creating-a-lab).
+> **Prerequisite — the LabNFT must be minted first.** `createLab` is the second step of [minting from your own wallet](#two-ways-to-create-a-lab). It does not mint anything; it attaches a data room to an OCL that already exists onchain. See [Mint the LabNFT](#mint-the-labnft) above for the contract call and how to derive `oclId` from the result. A lab created with [`mintLab`](#mint-lab) already has its data room, so it never needs `createLab`. After `createLab`, the lab has its default name until you set one with [`updateLabNftMetadata`](#update-labnft-metadata).
 
 > **Owner authorization required**: this mutation requires either a **self-issued** service token (see [Service Tokens](service-tokens.md#obtaining-a-token) — no need to ask anyone for one) or a valid Privy session. The caller must be the LabNFT owner (or an authorized multisig signer) for the given `oclId`.
 
@@ -282,7 +514,7 @@ curl -X POST https://production.graphql.api.molecule.xyz/graphql \
 
 **Use Cases:**
 
-* **Automate Lab Creation**: Register labs programmatically after minting LabNFTs
+* **Automate Lab Creation**: Register labs programmatically after minting LabNFTs from your own wallet
 * **CI/CD Integration**: Automatically set up data rooms for new research labs
 * **Batch Operations**: Register multiple labs for a portfolio of onchain labs
 * **User Self-Service**: Allow users to create their own lab data rooms
@@ -360,6 +592,8 @@ curl -X POST https://production.graphql.api.molecule.xyz/graphql \
 {% include "../../.gitbook/includes/api/mutation-updatelabnftmetadata.md" %}
 
 > **Authorization**: Restricted to the OCL admin (LabNFT owner + multisig signers).
+
+Use it to name a lab you minted from your own wallet, and to finish a [`mintLab` call that failed at `METADATA`](#when-a-step-after-the-mint-fails).
 
 ```graphql
 mutation UpdateLabNftMetadata(
@@ -485,7 +719,7 @@ Failures throw: they arrive as top-level GraphQL `errors[]` entries with `errorT
 
 ## Related
 
-* [Create a lab and upload a public file](../getting-started/create-lab-and-upload-file.md) — mint and register a lab end to end
+* [Create a lab and upload a public file](../getting-started/create-lab-and-upload-file.md) — create a lab with `mintLab` end to end
 * [Files](files.md) — upload into the lab's data room
 * [Roles & Permissions](../../technical-deep-dive/roles-and-permissions.md) — how members are granted roles
 * [Data Anchoring (DID Linking)](../../technical-deep-dive/data/data-module.md) — what DID linking anchors
