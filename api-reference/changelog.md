@@ -102,7 +102,7 @@ All Molecule APIs (Labs, Tokenization — they share one GraphQL endpoint) now a
 
 ### Create a lab in one call with `mintLab`, with no ETH
 
-**Addition, YYYY-MM-DD.** The new `mintLab` mutation creates a lab in one call: it mints the LabNFT to your wallet with Molecule paying the gas, creates the data room and applies the name and other metadata. Your wallet needs no ETH. It only signs the sign-in message for its service token. The [Getting Started](getting-started/README.md) tutorials now use `mintLab`, and a funded wallet is no longer a prerequisite.
+**Addition, 2026-12-14.** The new `mintLab` mutation creates a lab in one call: it mints the LabNFT to your wallet with Molecule paying the gas, creates the data room and applies the name and other metadata. Your wallet needs no ETH. It only signs the sign-in message for its service token. The [Getting Started](getting-started/README.md) tutorials now use `mintLab`, and a funded wallet is no longer a prerequisite.
 
 - **Idempotent.** Every call carries an `idempotencyKey` that you choose. Repeating a call with the same key and input never mints a second lab: it picks the request up where it stopped. On `LAB_MINT_PENDING`, a timeout or an unexpected error, call again with the same input, never a new key.
 - **A failure after the mint names its step.** `failedStep` is `DATA_ROOM` or `METADATA`, with `oclId` set: the lab exists, under its default name. Finish `DATA_ROOM` by calling again; finish `METADATA` by calling again or with `updateLabNftMetadata`.
