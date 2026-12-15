@@ -8,6 +8,18 @@ icon: flask
 Changes to the [Labs API](../api-reference/labs-api/README.md) that affect integrations. Versions not
 listed shipped nothing consumer-visible.
 
+## 16.0.0
+
+_Released 2026-12-14_
+
+### Added
+
+#### Create a lab in one call with `mintLab`, with no ETH
+
+`mintLab` mints a lab's LabNFT to your wallet with Molecule paying the gas, creates its data room and applies its name and other metadata, in one call. It is idempotent on `input.idempotencyKey`: on `LAB_MINT_PENDING`, a timeout or another retryable error, call again with the same key and input, and it never mints a second lab. Sponsored mints are capped per rolling 24 hours: 10 per person, 100 per partner credential and 500 for all callers together. `mintLab` is not available through the x402 gateway. See [Mint Lab](../api-reference/labs-api/lab-management.md#mint-lab) and [API Changelog & Migration](../api-reference/changelog.md#create-a-lab-in-one-call-with-mintlab-with-no-eth).
+
+**Migration:** No action required. Minting from your own wallet and then calling `createLab` still works.
+
 ## 13.2.1
 
 _Released 2026-10-28_

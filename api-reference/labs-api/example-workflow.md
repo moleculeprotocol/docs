@@ -10,7 +10,7 @@ This page has been replaced by two step-by-step tutorials under **[🚀 Getting 
 
 | Tutorial | What it covers |
 | -------- | -------------- |
-| [**Create a lab and upload a public file**](../getting-started/create-lab-and-upload-file.md) | The default path — issue a service token, mint the LabNFT, register the lab, upload, verify. **Start here.** |
+| [**Create a lab and upload a public file**](../getting-started/create-lab-and-upload-file.md) | The default path — issue a service token, create the lab with `mintLab` (no ETH needed), upload, verify. **Start here.** |
 | [**Upload an encrypted file**](../getting-started/upload-encrypted-file.md) | Local AES-256-GCM encryption, onchain access conditions, verified with a decrypt round trip |
 
 The configuration constants and helper functions both share are on [**Shared Setup**](../getting-started/shared-setup.md), and the sandbox → production swap table is on [Getting Started](../getting-started/README.md#running-in-production).

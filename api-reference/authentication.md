@@ -183,6 +183,7 @@ Either way, the caller still has to be authorized for the target lab, and the ch
 
 | Mutation | Minimum role | Notes |
 | -------- | ------------ | ----- |
+| `mintLab` - Create a lab in one call: mint, data room and metadata | Authenticated, no role | Mints to the wallet the token or session proves. With a service token, `Authorization` must carry a `mol_` consumer credential, because the [sponsored mint limits](labs-api/lab-management.md#sponsored-mint-limits) count per credential owner. **Not** available through x402 |
 | `createLab` - Create a lab (data room) for an onchain lab (OCL) | Owner of the OCL | 💳 also pay-per-call via [x402](x402-gateway.md) |
 | `initiateCreateOrUpdateFile` - Initiate file upload | Contributor | 💳 also pay-per-call via [x402](x402-gateway.md) |
 | `finishCreateOrUpdateFile` - Complete file upload | Contributor | 💳 also pay-per-call via [x402](x402-gateway.md) |

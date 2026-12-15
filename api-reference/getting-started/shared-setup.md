@@ -7,11 +7,11 @@ icon: code
 
 # Shared Setup
 
-**Every tutorial in this section starts from the code on this page.** Creating a lab, uploading a file, and encrypting and decrypting a file all assume the constants and helper functions below are already defined — their snippets call `graphql()`, `assertOk()` and `withIndexerLagRetry()` without redefining them, and read `GRAPHQL_URL`, `CHAIN`, `FACTORY_ADDRESS` and the rest from here. Copy this block into your script once, then follow whichever tutorial you need.
+**Every tutorial in this section starts from the code on this page.** Creating a lab, uploading a file, and encrypting and decrypting a file all assume the constants and helper functions below are already defined — their snippets call `graphql()`, `assertOk()` and `withIndexerLagRetry()` without redefining them, and read `GRAPHQL_URL`, `ACCESS_RESOLVER_ADDRESS` and the rest from here. Copy this block into your script once, then follow whichever tutorial you need.
 
 You do not have to copy it by hand if you only want to run one tutorial end to end: the **complete script** at the bottom of each tutorial page carries all of this inline and runs standalone. This page exists so the shared parts are documented and maintained in one place instead of two.
 
-Everything here targets the **[sandbox](../sandbox.md)** (Base Sepolia, testnet funds). To point the same code at mainnet, replace the constants using the table in [Running in Production](README.md#running-in-production) — nothing else changes, because every step reads from these constants.
+Everything here targets the **[sandbox](../sandbox.md)** (Base Sepolia). To point the same code at mainnet, replace the constants using the table in [Running in Production](README.md#running-in-production) — nothing else changes, because every step reads from these constants.
 
 ***
 
@@ -20,19 +20,14 @@ Everything here targets the **[sandbox](../sandbox.md)** (Base Sepolia, testnet 
 Every environment-specific value lives in this one block, and every helper the tutorials call is defined in it. Paste it at the top of your script.
 
 ```javascript
-import { baseSepolia } from "viem/chains"; // production: `base`
-
 // ---- Sandbox (Base Sepolia) config — see "Running in Production" to swap ----
 const GRAPHQL_URL = "https://sandbox.graphql.api.molecule.xyz/graphql";
-const CHAIN = baseSepolia;
-const FACTORY_ADDRESS = "0x66CCDDbe7d5EF968d0EFD8F6f7B2A3Ee527825DB"; // OnChainLabFactory
-const LABNFT_ADDRESS = "0x0FCACD29bE871688EeF853e9fBc6DCEA78343a14"; // LabNFT (proxy)
 const ACCESS_RESOLVER_ADDRESS = "0xE4Dc90D9C5a9331046aFC2Cd569D9f055f3d90fe"; // AccessResolver
 const ACCESS_CONDITION_CHAIN = "baseSepolia"; // the `chain` string inside accessControlConditions
 const LAB_APP_URL = "https://sandbox.app.molecule.xyz"; // production: https://app.molecule.xyz
 
 const CONSUMER_CREDENTIAL = process.env.CONSUMER_CREDENTIAL; // mol_<id>_<secret> — no "Bearer" prefix
-const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY;
+const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY; // signs messages only; needs no ETH
 
 // Set once Step 1 exchanges a wallet signature for a token. Every call after
 // that automatically starts sending it; public queries (like Step 1's own
@@ -89,9 +84,10 @@ function assertOk(result, op) {
   return result;
 }
 
-// Onchain state — a mint, a role grant — reaches the API through an event
-// indexer, so a write issued immediately after one can fail on state the chain
-// already has. Retry with backoff; re-issuing the token never helps.
+// Onchain state — a mint from your own wallet, a role grant — reaches the API
+// through an event indexer, so a write issued immediately after one can fail
+// on state the chain already has. Retry with backoff; re-issuing the token
+// never helps. (A lab from mintLab is recorded before mintLab returns it.)
 async function withIndexerLagRetry(
   fn,
   { codes = ["NOT_FOUND"], attempts = 12, baseMs = 2000, capMs = 30000 } = {},
@@ -116,11 +112,11 @@ async function withIndexerLagRetry(
 
 | Piece | What it does | Where it shows up |
 | ----- | ------------ | ----------------- |
-| The config constants | Every environment-specific value in one place — endpoint, chain, contract addresses, app URL | Every step of every tutorial |
+| The config constants | Every environment-specific value in one place — endpoint, access-condition contract and chain, app URL | Every step of every tutorial |
 | `graphql(query, variables)` | POSTs to the API with `Authorization` always set and `X-Service-Token` added once Step 1 has issued one | Every GraphQL call |
 | `parseDetails(details)` | Reads `error.details` tolerantly — it arrives as an object, a JSON string, or a doubly-encoded JSON string | Inside `assertOk`; also useful when you branch on `details.reason` yourself |
 | `assertOk(result, op)` | Turns an in-band mutation `error` into a thrown error carrying the catalogue `code` and the `requestId` | After every mutation |
-| `withIndexerLagRetry(fn)` | Retries a call that failed only because onchain state has not been indexed yet | [Step 4 of Create a lab and upload a public file](create-lab-and-upload-file.md#step-4-upload-the-file) (after a mint). The first write after a role grant needs it too |
+| `withIndexerLagRetry(fn)` | Retries a call that failed only because onchain state has not been indexed yet | [Step 4 of Create a lab and upload a public file](create-lab-and-upload-file.md#step-4-upload-the-file), as a safety net. The first write after a role grant, or after a mint from your own wallet, needs it |
 
 ***
 

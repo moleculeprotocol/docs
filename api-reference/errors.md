@@ -46,9 +46,9 @@ Your client has to handle both shapes: catalogued errors with `errorInfo`, and p
 
 ## Rate-limited requests
 
-A credential that has spent its rate-limit budget for the current window gets `RATE_LIMITED` until the window ends. Rate limits aren't enforced yet; budgets are measured, but nothing is refused. How requests are priced, the budgets per credential, and the other limits are on [Rate & Query Limits](rate-limits.md).
+A credential that has spent its rate-limit budget for the current window gets `RATE_LIMITED` until the window ends. Rate limits aren't enforced yet; budgets are measured, but nothing is refused. The exception is `mintLab`: its [sponsored mint limits](labs-api/lab-management.md#sponsored-mint-limits) are enforced, and it reports a refusal in-band, as `RATE_LIMITED` in its `error` with `details.reason` `LAB_MINT_OWNER_LIMIT` or `LAB_MINT_GLOBAL_LIMIT`. How requests are priced, the budgets per credential, and the other limits are on [Rate & Query Limits](rate-limits.md).
 
-A denied request is refused before any resolver runs, so nothing was read or changed. It's raised the same way on every API and operation class, **mutations and Tokenization API calls included**: HTTP `200`, a top-level `errors[]` entry and a `null` field, never an in-band `error`:
+A request denied by its credential's budget is refused before any resolver runs, so nothing was read or changed. It's raised the same way on every API and operation class, **mutations and Tokenization API calls included**: HTTP `200`, a top-level `errors[]` entry and a `null` field, never an in-band `error`:
 
 ```json
 {
@@ -388,7 +388,7 @@ if (settlement && !settlement.success) {
 | x402 `200`, any other body | No automatic resend. The mutation ran and the request was settled (or failed to settle, which still means it ran) |
 | x402 `500` with an unexpected message | Only after reading back that the mutation didn't take effect |
 
-Retrying a mutation is only safe when you know it didn't take effect. On the Labs API, a retryable in-band error means the mutation failed. Through x402, a `200` or a late `500` can mean it succeeded.
+Retrying a mutation is only safe when you know it didn't take effect. On the Labs API, a retryable in-band error means the mutation failed. `mintLab` is the exception: it is idempotent, so on any retryable error, `LAB_MINT_PENDING` included, call it again with the same `idempotencyKey` and input. The lab may already exist, and the repeat never mints a second one. See [Idempotency and retrying](labs-api/lab-management.md#idempotency-and-retrying). Through x402, a `200` or a late `500` can mean it succeeded.
 
 ---
 
