@@ -112,8 +112,10 @@ Every call carries an `idempotencyKey` that you choose. It names the one lab you
 ```javascript
 import { randomUUID } from "node:crypto";
 
-// One key per lab you mean to create. Keep it until the lab is finished.
-const idempotencyKey = randomUUID();
+// One key per lab you mean to create. Keep it until the lab is finished:
+// to finish an earlier run's lab, set IDEMPOTENCY_KEY to the key it printed.
+const idempotencyKey = process.env.IDEMPOTENCY_KEY ?? randomUUID();
+console.log("idempotency key:", idempotencyKey);
 const labInput = {
   idempotencyKey,
   name: `Tutorial lab ${idempotencyKey.slice(0, 8)}`, // 2-100 characters; the page slug is derived from it
@@ -129,9 +131,10 @@ const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
   }
 }`;
 
-// Reasons that mean "the same call, repeated, can still finish the lab".
-const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A spent mint limit is retryable too, but frees up only after hours. Stop
+// rather than wait that long.
+const MAX_WAIT_SECONDS = 60;
 
 // Calls mintLab with the same input until the lab is finished or the answer
 // is one that repeating cannot change. Never changes the key.
@@ -141,16 +144,22 @@ async function mintLabUntilDone(input, { attempts = 20 } = {}) {
     try {
       result = (await graphql(MINT_LAB, { input })).mintLab;
     } catch (err) {
-      // A timeout or a dropped connection: the call may still be running on
-      // the server. Repeat it with the same input; the repeat waits for it.
-      if (attempt >= attempts) throw err;
+      // A dropped connection, a gateway error page or a timeout: the call may
+      // still be running on the server, so repeat it with the same input.
+      // Anything else thrown (a bad credential, a typo in the query) is
+      // permanent, so stop at once.
+      const transient =
+        err instanceof TypeError || err instanceof SyntaxError || /timeout|timed out/i.test(String(err));
+      if (!transient || attempt >= attempts) throw err;
       await sleep(5000);
       continue;
     }
     if (!result.error) return result;
+    // `retryable: true` means the same call can still finish the lab: pending,
+    // another call holding the request, a failed DATA_ROOM step, an
+    // unexpected server error, the limits not being checkable.
     const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
-    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
-    if (!retry || attempt >= attempts) return result;
+    if (!result.error.retryable || retryAfterSeconds > MAX_WAIT_SECONDS || attempt >= attempts) return result;
     console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
     await sleep(retryAfterSeconds * 1000);
   }
@@ -160,7 +169,8 @@ const lab = await mintLabUntilDone(labInput);
 // A failed METADATA step still leaves a usable lab, under its default name:
 // see Step 3. Anything else that is not a success stops here.
 if (lab.failedStep !== "METADATA") assertOk(lab, "mintLab");
-const { oclId, accountAddress } = lab;
+// The upload-encrypted-file tutorial picks up from here with labAccountAddress.
+const { oclId, accountAddress: labAccountAddress } = lab;
 ```
 
 **Expected response** (the last call):
@@ -185,9 +195,9 @@ const { oclId, accountAddress } = lab;
 
 | `error.code` | What happened | Fix |
 | ------------ | ------------- | --- |
-| `CONFLICT`, `reason: SHORTNAME_TAKEN`, no `failedStep` | Another lab already has the slug derived from `name`. Nothing was minted | Choose another `name`. The key was not used up |
+| `CONFLICT`, `reason: SHORTNAME_TAKEN`, no `failedStep` | Another lab already has the slug derived from `name`. Nothing was minted | Send another `name` with a new key |
 | `CONFLICT`, `reason: LAB_MINT_IDEMPOTENCY_KEY_REUSED` | The key was used before with different input | Send the original input, or use a new key for a new lab |
-| `RATE_LIMITED`, `reason: LAB_MINT_OWNER_LIMIT` | You have created 10 sponsored labs in the last 24 hours | Wait `details.retryAfterSeconds`, or [mint from your own wallet](../labs-api/lab-management.md#mint-the-labnft). See [Sponsored mint limits](../labs-api/lab-management.md#sponsored-mint-limits) |
+| `RATE_LIMITED`, `reason: LAB_MINT_OWNER_LIMIT` | You reached your cap of sponsored labs per rolling 24 hours: 10 per person, or 100 per partner credential unless agreed otherwise | Wait `details.retryAfterSeconds`, or [mint from your own wallet](../labs-api/lab-management.md#mint-the-labnft). See [Sponsored mint limits](../labs-api/lab-management.md#sponsored-mint-limits) |
 | `RATE_LIMITED`, `reason: LAB_MINT_GLOBAL_LIMIT` | All callers together reached the cap of sponsored mints | Wait `details.retryAfterSeconds` |
 | `FAILED_PRECONDITION`, `reason: LAB_MINT_FEE_ABOVE_ZERO` | Sponsored mints are paused. Nothing was minted | Try again later, or mint from your own wallet |
 | `UNAUTHORIZED`, `reason: LAB_MINT_CREDENTIAL_REQUIRED` | The request has a service token but no consumer credential that identifies you | Send your `mol_` credential in `Authorization` as well |
@@ -538,9 +548,10 @@ const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
   }
 }`;
 
-// Reasons that mean "the same call, repeated, can still finish the lab".
-const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A spent mint limit is retryable too, but frees up only after hours. Stop
+// rather than wait that long.
+const MAX_WAIT_SECONDS = 60;
 
 // Calls mintLab with the same input until the lab is finished or the answer
 // is one that repeating cannot change. Never changes the key.
@@ -550,16 +561,22 @@ async function mintLabUntilDone(input, { attempts = 20 } = {}) {
     try {
       result = (await graphql(MINT_LAB, { input })).mintLab;
     } catch (err) {
-      // A timeout or a dropped connection: the call may still be running on
-      // the server. Repeat it with the same input; the repeat waits for it.
-      if (attempt >= attempts) throw err;
+      // A dropped connection, a gateway error page or a timeout: the call may
+      // still be running on the server, so repeat it with the same input.
+      // Anything else thrown (a bad credential, a typo in the query) is
+      // permanent, so stop at once.
+      const transient =
+        err instanceof TypeError || err instanceof SyntaxError || /timeout|timed out/i.test(String(err));
+      if (!transient || attempt >= attempts) throw err;
       await sleep(5000);
       continue;
     }
     if (!result.error) return result;
+    // `retryable: true` means the same call can still finish the lab: pending,
+    // another call holding the request, a failed DATA_ROOM step, an
+    // unexpected server error, the limits not being checkable.
     const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
-    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
-    if (!retry || attempt >= attempts) return result;
+    if (!result.error.retryable || retryAfterSeconds > MAX_WAIT_SECONDS || attempt >= attempts) return result;
     console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
     await sleep(retryAfterSeconds * 1000);
   }
@@ -669,10 +686,11 @@ async function main() {
       }`,
       { oclId },
     );
+    // Null can also mean the data room could not be reached for a moment: poll on.
     found = verify.labWithDataRoomAndFiles;
-    if (!found) throw new Error("Lab not found — mintLab did not finish; run again with the same IDEMPOTENCY_KEY");
-    file = found.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
+    file = found?.dataRoom.files.find((f) => f.path.endsWith(basename(filePath)));
   }
+  if (!found) throw new Error("Lab or data room not reachable; try the verify query again later");
   if (!file) throw new Error("File not found in the data room");
   console.log("5/5 Verified:", file.path, file.accessLevel, "v" + file.version);
   console.log("Lab page:", `${LAB_APP_URL}/labs/${found.shortname}`);

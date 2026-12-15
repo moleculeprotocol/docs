@@ -13,7 +13,7 @@ Every request to the Molecule GraphQL APIs (the Labs API, the Tokenization API a
 For how a refused request looks on the wire and how to retry it, see [Errors](errors.md). This page doesn't repeat that.
 
 {% hint style="info" %}
-**Rate limits aren't enforced yet.** In every environment, cost budgets are charged and measured but nothing is refused, and the edge rules only count requests. Enforcement will be announced in the [API Changelog](changelog.md) before it starts. The query-shape, list-size and page-size limits further down **are** enforced today.
+**Rate limits aren't enforced yet.** In every environment, cost budgets are charged and measured but nothing is refused, and the edge rules only count requests. Enforcement will be announced in the [API Changelog](changelog.md) before it starts. The query-shape, list-size and page-size limits further down **are** enforced today, and so are the [sponsored lab mint](#sponsored-lab-mints) caps on `mintLab`.
 {% endhint %}
 
 ---

@@ -427,9 +427,10 @@ const MINT_LAB = `mutation MintLab($input: MintLabInput!) {
   }
 }`;
 
-// Reasons that mean "the same call, repeated, can still finish the lab".
-const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A spent mint limit is retryable too, but frees up only after hours. Stop
+// rather than wait that long.
+const MAX_WAIT_SECONDS = 60;
 
 // Calls mintLab with the same input until the lab is finished or the answer
 // is one that repeating cannot change. Never changes the key.
@@ -439,16 +440,22 @@ async function mintLabUntilDone(input, { attempts = 20 } = {}) {
     try {
       result = (await graphql(MINT_LAB, { input })).mintLab;
     } catch (err) {
-      // A timeout or a dropped connection: the call may still be running on
-      // the server. Repeat it with the same input; the repeat waits for it.
-      if (attempt >= attempts) throw err;
+      // A dropped connection, a gateway error page or a timeout: the call may
+      // still be running on the server, so repeat it with the same input.
+      // Anything else thrown (a bad credential, a typo in the query) is
+      // permanent, so stop at once.
+      const transient =
+        err instanceof TypeError || err instanceof SyntaxError || /timeout|timed out/i.test(String(err));
+      if (!transient || attempt >= attempts) throw err;
       await sleep(5000);
       continue;
     }
     if (!result.error) return result;
+    // `retryable: true` means the same call can still finish the lab: pending,
+    // another call holding the request, a failed DATA_ROOM step, an
+    // unexpected server error, the limits not being checkable.
     const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
-    const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
-    if (!retry || attempt >= attempts) return result;
+    if (!result.error.retryable || retryAfterSeconds > MAX_WAIT_SECONDS || attempt >= attempts) return result;
     console.warn(`mintLab: ${reason ?? result.error.code}, calling again in ${retryAfterSeconds}s`);
     await sleep(retryAfterSeconds * 1000);
   }

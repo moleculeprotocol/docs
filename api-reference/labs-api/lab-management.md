@@ -90,8 +90,8 @@ Every call carries an `idempotencyKey` that you choose, such as a UUID (universa
 
 **Repeating a call with the same key and the same input never mints a second lab.** The repeat picks up the request where it stopped and returns its current state. That makes the rule for every uncertain outcome simple: call again with the same input.
 
-* **On `LAB_MINT_PENDING`**, call again after `details.retryAfterSeconds`.
-* **On a timeout, a dropped connection or an unexpected error**, call again with the same input. The first call may still be running on the server, and the repeat waits for it.
+* **On any error with `retryable: true`**, call again with the same input after `details.retryAfterSeconds` (5 seconds when it is not given). That covers `LAB_MINT_PENDING`, a failed `DATA_ROOM` step and an unexpected server error. The exceptions are the two [mint limits](#sponsored-mint-limits): they are retryable too, but a spent limit frees up only after hours, so stop when the wait is long.
+* **On a timeout or a dropped connection**, call again with the same input. The first call may still be running on the server: until it ends, a repeat answers `LAB_MINT_IN_PROGRESS`, and the one after that returns its result.
 * **Never switch to a new key** while a request is unfinished. A new key starts a new lab, and a lab cannot be deleted.
 
 Keys are per caller: two callers can use the same key without affecting each other. A key you reuse with different input, or from another wallet, fails with `CONFLICT` and `details.reason: LAB_MINT_IDEMPOTENCY_KEY_REUSED`.
@@ -123,15 +123,13 @@ A mint takes some seconds to confirm onchain, and a call stops waiting before th
 `oclId` and `accountAddress` stay `null` until the mint is confirmed. Once it is, they are set on every later answer, a pending one included. Call again with the same input until `error` is `null`:
 
 ```javascript
-const RETRY_REASONS = new Set(["LAB_MINT_PENDING", "LAB_MINT_IN_PROGRESS", "LAB_MINT_RELAYER_UNAVAILABLE"]);
-
 let result;
 for (let attempt = 1; attempt <= 20; attempt++) {
   result = (await graphql(MINT_LAB, { input })).mintLab; // the same input, the same key
   if (!result.error) break;
-  const { reason, retryAfterSeconds = 5 } = parseDetails(result.error.details);
-  const retry = RETRY_REASONS.has(reason) || (result.failedStep !== null && result.error.retryable);
-  if (!retry) break;
+  const { retryAfterSeconds = 5 } = parseDetails(result.error.details);
+  // Stop on a permanent error, and on a spent limit, which frees up only after hours.
+  if (!result.error.retryable || retryAfterSeconds > 60) break;
   await new Promise((r) => setTimeout(r, retryAfterSeconds * 1000));
 }
 ```
@@ -221,7 +219,8 @@ Over a cap, `mintLab` mints nothing and returns `RATE_LIMITED`, with the time to
 | `UPSTREAM_UNAVAILABLE` | `LAB_MINT_LIMIT_UNAVAILABLE` | The limits could not be checked, so nothing was minted | Call again after `retryAfterSeconds` |
 | `FAILED_PRECONDITION` | `LAB_MINT_FEE_ABOVE_ZERO` | Sponsored mints are paused because the LabNFT mint fee is above 0. Nothing was minted | Mint from your own wallet, or try again later |
 | `UPSTREAM_UNAVAILABLE` | `CHAIN` | The mint fee could not be read from the chain, so nothing was minted | Call again later |
-| `CONFLICT` | `SHORTNAME_TAKEN` | Without `failedStep`: the shortname derived from `name` is taken, and nothing was minted. With `failedStep: METADATA`: see [above](#when-a-step-after-the-mint-fails) | Without `failedStep`, send another `name`. The key was not used up, so you can keep it |
+| `CONFLICT` | `SHORTNAME_TAKEN` | Without `failedStep`: the shortname derived from `name` is taken, and nothing was minted. With `failedStep: METADATA`: see [above](#when-a-step-after-the-mint-fails) | Without `failedStep`, send the new `name` with a new key. Nothing was minted |
+| `INTERNAL_ERROR` | `HANDLER_ERROR` | An unexpected error on the server. It can come before or after the mint | Call again with the same input |
 | `CONFLICT` | `LAB_MINT_IDEMPOTENCY_KEY_REUSED` | The key was used before with other input, or from another wallet | Send the original input, or use a new key for a new lab |
 | `CONFLICT` | `LAB_MINT_REVERTED` | The mint was mined but reverted. No lab exists, and the request is finished | Use a new key to try again |
 | `FAILED_PRECONDITION` | `LAB_MINT_OUTCOME_UNKNOWN` | The mint's outcome cannot be settled automatically, so a lab may or may not have been minted to your wallet. The request is finished under this key | Contact Molecule with the `requestId` before you try again |

@@ -29,7 +29,7 @@ The rest of the sandbox contract set is on [Supported Networks & Contracts](../r
 - **The limits are production's.** The sandbox's edge request counts, depth limit and budgets match production, not staging's tighter numbers. See [Rate & Query Limits](rate-limits.md#sandbox-and-production).
 - **Nothing carries over from staging.** Staging credentials, labs and files don't exist on the sandbox.
 
-**Migration:** Create a credential on the [sandbox Labs app](https://sandbox.app.molecule.xyz). Replace `GRAPHQL_URL`, `FACTORY_ADDRESS`, `LABNFT_ADDRESS`, `ACCESS_RESOLVER_ADDRESS` and `LAB_APP_URL` with the values above (the [Shared Setup](getting-started/shared-setup.md) block has them), and point x402 clients at the sandbox gateway. Re-create any test labs you need. If your codegen introspected staging, generate from [API Types](types.md) instead.
+**Migration:** Create a credential on the [sandbox Labs app](https://sandbox.app.molecule.xyz). Replace `GRAPHQL_URL`, `ACCESS_RESOLVER_ADDRESS` and `LAB_APP_URL` with the values above (the [Shared Setup](getting-started/shared-setup.md) block has them). If you mint from your own wallet, also replace `FACTORY_ADDRESS` and `LABNFT_ADDRESS` with the sandbox addresses in [Mint the LabNFT](labs-api/lab-management.md#mint-the-labnft), and point x402 clients at the sandbox gateway. Re-create any test labs you need. If your codegen introspected staging, generate from [API Types](types.md) instead.
 
 ---
 

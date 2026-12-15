@@ -87,7 +87,7 @@ If — and only if — you are using the **x402 gateway**, you also need testnet
 
 | Item | Cost |
 | ---- | ---- |
-| **Creating a lab with `mintLab`** | Free. Molecule pays the gas, on the sandbox and in production, up to the [sponsored mint limits](../labs-api/lab-management.md#sponsored-mint-limits): 10 labs per person per rolling 24 hours |
+| **Creating a lab with `mintLab`** | Free. Molecule pays the gas, on the sandbox and in production, up to the [sponsored mint limits](../labs-api/lab-management.md#sponsored-mint-limits): 10 labs per person, or 100 per partner credential unless agreed otherwise, per rolling 24 hours |
 | **Minting from your own wallet** | Gas only, paid by your wallet. See [Mint the LabNFT](../labs-api/lab-management.md#mint-the-labnft) |
 | **`createLab`, uploads and other content writes** | Free |
 | **The same mutations through the x402 gateway** | Quoted per request in the `402` challenge, currently **$0.01 USDC** on both environments. [Read the price off the challenge](../x402-gateway.md#reading-the-402-challenge) rather than hardcoding it |
