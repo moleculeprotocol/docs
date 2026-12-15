@@ -454,7 +454,7 @@ console.log("Verified:", file.path, file.accessLevel, "v" + file.version);
 
 Your file is in `dataRoom.files` with `accessLevel: "PUBLIC"` and `version: 1`, and `path` has a leading `/`, such as `/research-data.csv`. The list can trail a finished upload by a few seconds, which is why the check polls. Because the file is public, `downloadUrl` is a fetchable presigned URL — `fetch` it and compare the bytes to what you uploaded for an end-to-end check.
 
-If `labWithDataRoomAndFiles` comes back `null`, the lab has no data room yet: Step 2 didn't finish. Call `mintLab` again with the same input. This is one of only two nullable queries on the Labs API, so a missing lab nulls the field instead of throwing.
+`labWithDataRoomAndFiles` comes back `null` for an unknown lab, a lab whose data room does not exist yet, or a data room that cannot be reached, so the check polls on `null` too. If it stays `null` and Step 2 may not have finished, call `mintLab` again with the same input: it returns the lab once it is finished. Like `lab`, `dataRoomFile` and `dataRoomFileVersions`, it answers `null` instead of throwing when what it looks up does not exist.
 
 The second check is visual. The lab has a page at `${LAB_APP_URL}/labs/<shortname>`, using the `shortname` from the query above. For the lab in Step 2 that is `https://sandbox.app.molecule.xyz/labs/tutorial-lab-8b0f9a52` on the sandbox. Sign in to the sandbox Labs app to open it. If the name was never applied (a `METADATA` failure in [Step 3](#a-step-after-the-mint-failed)), the slug is still `lab-<tokenId>`. Whenever the owner renames the lab, the slug becomes the `shortname` derived from the new name. `oclId` does not work here.
 
